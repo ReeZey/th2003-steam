@@ -24,6 +24,7 @@ The game's own files are never modified. **This repo contains no game files**: y
 | `src/` | wrapper source (`wsock32.dll`, 32-bit, MinGW) |
 | `tools/th-cursor-lock.c` | Linux mouse-lock helper source |
 | `tools/dptest.c` | standalone DirectPlay test harness |
+| `rtx/` | experimental RTX Remix setup for Linux/Proton: installer, settings, mouse fix ([rtx/README.md](rtx/README.md)) |
 | `RESEARCH.md` | how the game's networking works |
 
 ## Requirements
@@ -72,6 +73,10 @@ Optional: copy `steamnet.ini.example` to `steamnet.ini` next to `TH2003.exe`. It
 Environment overrides: `TH_NET_STEAM`, `TH_NET_UDP`, `TH_NET_LOG`, `TH_NET_PORT`, `TH_NET_LOGFILE`, `TH_CLIPCURSOR`.
 
 Logs: `steamnet.log` (game) and `steamnet-server.log` (dedicated server), next to `TH2003.exe`.
+
+## RTX Remix (experimental)
+
+Path tracing with Remix Plus, in a copy of the game folder: see [rtx/README.md](rtx/README.md). `play-proton.sh` detects a Remix install and sets up the DLL overrides and mouse handling it needs.
 
 ## Linux notes
 

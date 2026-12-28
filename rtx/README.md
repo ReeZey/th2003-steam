@@ -64,7 +64,9 @@ texture hashes and results. In short: the tuned result still looked worse than t
   water tags in `rtx.conf`. The game's water is a blue-grey texture plus a sphere-map reflection layer;
   the reflection layer is ignored, and the texture gets Remix translucent water with a blue-grey diffuse
   layer and IOR 1.8: dark like the original looking down, a mirror at shallow angles. The diffuse texture
-  is generated (`mods/make-water-texture.py`), not taken from the game.
+  is generated (`mods/make-water-texture.py`), not taken from the game. The shim lifts the water 30 cm:
+  in fords and along banks the riverbed is a little above the water plane, which the game's raster depth
+  test hides but the path tracer showed as dry rock.
 - **Short view distance / pop-in:** the game's distance fog hid far low-detail terrain. Try
   `rtx.volumetrics.enableFogRemap`, `enableFogMaxDistanceRemap` and `enableFogColorRemap`.
 - **Switching away from the game** can leave the screen black (Remix's swapchain keeps coming back

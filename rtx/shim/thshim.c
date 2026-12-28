@@ -12,6 +12,7 @@
  *      unlit <0|1>                turn the terrain fix off or on
  *      tdebug <n>                 terrain debugging: 1 skip base passes, 2 skip blended layers, 4 base without detail
  *      trees <n>                  tree fix: 0 off, 1 cutout, 2 texture colour, 3 both (default); >3 sets the alpha ref
+ *      water <cm>                 lift the water surface (default 30, 0 off)
  *      sunfollow <0|1>            steer the physical sky's sun from the game's sun (default on)
  *      sunoffset <deg>            turn the followed sun's azimuth; camera: print the view direction
  *      status                     frames presented, terrain draws, whether the Remix API is up
@@ -163,9 +164,31 @@ static int isTree(IDirect3DDevice9 *d)
     IDirect3DDevice9_GetRenderState(d, D3DRS_ALPHABLENDENABLE, &ab);
     return at && ab;
 }
+/* Water (FVF XYZ|NORMAL|TEX3, both passes) is lifted by waterLift centimetres. The game draws it without depth
+ * writes over a riverbed that in fords and along banks is a little above the water plane, and the raster depth
+ * test still lets it cover the bed; Remix traces the real geometry, so there the bed showed as dry rock with
+ * water only in the dips. "water <cm>", 0 off. */
+static volatile LONG waterLift = 30;
+static int isWater(IDirect3DDevice9 *d)
+{
+    DWORD fvf = 0;
+    IDirect3DDevice9_GetFVF(d, &fvf);
+    return fvf == (D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX3);
+}
+
 static HRESULT STDMETHODCALLTYPE hkDIP(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT num,
                                        UINT start, UINT prims)
 {
+    if (waterLift && isWater(d)) {
+        D3DMATRIX w, lifted;
+        IDirect3DDevice9_GetTransform(d, D3DTS_WORLD, &w);
+        lifted = w;
+        lifted._42 += (float)waterLift / 100.0f * w._44; /* world units are metres, Y is up: the translation row */
+        IDirect3DDevice9_SetTransform(d, D3DTS_WORLD, &lifted);
+        HRESULT hr = realDIP(d, t, base, minIdx, num, start, prims);
+        IDirect3DDevice9_SetTransform(d, D3DTS_WORLD, &w);
+        return hr;
+    }
     if (isTree(d)) {
         if (!treeFix) return realDIP(d, t, base, minIdx, num, start, prims);
         DWORD ref = 0, cop = 0, aop = 0;
@@ -337,6 +360,9 @@ static void runCommand(void)
     } else if (!strcmp(line, "camera")) {
         D3DMATRIX v = lastView;
         snprintf(cmdReply, sizeof cmdReply, "ok camera forward %.2f %.2f %.2f right %.2f %.2f %.2f", v._13, v._23, v._33, v._11, v._21, v._31);
+    } else if (!strncmp(line, "water ", 6)) {
+        InterlockedExchange(&waterLift, atoi(line + 6));
+        snprintf(cmdReply, sizeof cmdReply, "ok water lifted %ld cm", waterLift);
     } else if (!strcmp(line, "status")) {
         remixInit();
         snprintf(cmdReply, sizeof cmdReply, "ok frames %ld terrain_draws %ld unlit %ld remix_api %s", frames,

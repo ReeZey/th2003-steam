@@ -33,6 +33,7 @@ The installer downloads [d3d8to9](https://github.com/crosire/d3d8to9) itself and
 | Remix finds no config | it reads `rtx.conf`/`dxvk.conf` from `Game/`, the game's working folder, not next to the exe | installer |
 | Far mountains and clouds cut through the scene, black sky | `rtx.skyAutoDetect = 1` | `rtx.conf` |
 | Mouse feels laggy, system pointer visible and drifting | Under Wine, Remix's renderer (`NvRemixBridge.exe`) puts its own fullscreen window over the game's, so mouse events land there. `th-cursor-lock -R` gives that window an empty X input shape so the mouse reaches the game, and `-H` hides the X pointer while the game has focus | `tools/th-cursor-lock.c` |
+| Remix menu (Alt+X) doesn't react to the mouse: it's drawn in the same window `-R` made click-through | `th-cursor-lock` watches Alt+X (XInput2 raw key events, so the key still reaches Remix) and gives that window the mouse, and the pointer, while the menu is open | `tools/th-cursor-lock.c` |
 | Mouse movement lost, low sensitivity | the engine's DirectInput mouse buffer holds 16 events, read once a frame; it overflows at Remix frame rates. Patched to 1024 events and drained every frame | `patch-aspen-mouse.py` |
 | Frame stalls (~50 ms) on fast movement | Remix's own vsync (FIFO) stalls under Proton/X11. `rtx.enableVsync = 0`, `d3d9.presentInterval = 0`, `d3d9.maxFrameLatency = 1` | `rtx.conf`, `dxvk.conf` |
 | Engine shadow maps / reflections render to textures Remix can't use | `-NoShadows`, `-NoReflections` | `Game/Aspen.cfg` |

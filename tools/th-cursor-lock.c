@@ -13,15 +13,19 @@
  *              renderer runs in a separate process that owns the visible window, so the game's own
  *              ShowCursor(FALSE) doesn't reach it under Wine. The pointer shows again on release.
  *   -R         RTX Remix: make NvRemixBridge.exe's fullscreen window let the mouse through to the
- *              game window under it (see scan_remix_windows).
+ *              game window under it (see scan_remix_windows). Alt+X, which opens the Remix menu,
+ *              hands the mouse (and with -H the pointer) back to Remix until it is pressed again.
  *   WM_CLASS   window classes that count as the game (default: steam_app_480 th2003.exe)
- * build: gcc -O2 -o th-cursor-lock th-cursor-lock.c -lX11 -lXfixes
+ * build: gcc -O2 -o th-cursor-lock th-cursor-lock.c -lX11 -lXfixes -lXi
  */
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/shape.h>
+#include <X11/extensions/XInput2.h>
+#include <X11/keysym.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,11 +43,24 @@ static int remix_passthrough;
 static Atom a_pid;
 static Window done_win[64];
 static int ndone;
+static int remix_menu;          /* Remix menu (Alt+X) open: Remix gets the mouse and the pointer */
 
 /* RTX Remix (32-bit games) renders from NvRemixBridge.exe, a separate process. Under Wine that process
  * puts its own fullscreen window over the game's, so the X pointer events land there and the game only
  * gets them second-hand: the mouse feels sluggish and the game can't hide the pointer. Give those
  * windows an empty input shape: they still show the picture, but the mouse goes to the game below. */
+static void set_input_passthrough(Window w, int on)
+{
+    if (on) {
+        XserverRegion empty = XFixesCreateRegion(dpy, NULL, 0);
+        XFixesSetWindowShapeRegion(dpy, w, ShapeInput, 0, 0, empty);
+        XFixesDestroyRegion(dpy, empty);
+    } else {
+        XFixesSetWindowShapeRegion(dpy, w, ShapeInput, 0, 0, None);   /* back to the whole window */
+    }
+    XFlush(dpy);
+}
+
 static int is_remix_window(Window w)
 {
     Atom type; int fmt; unsigned long n, left; unsigned char *data = NULL;
@@ -69,13 +86,59 @@ static void make_passthrough(Window w)
     for (int i = 0; i < ndone; i++) if (done_win[i] == w) return;
     XWindowAttributes wa;
     if (!XGetWindowAttributes(dpy, w, &wa) || wa.map_state != IsViewable || wa.width < 640 || !is_remix_window(w)) return;
-    XserverRegion empty = XFixesCreateRegion(dpy, NULL, 0);
-    XFixesSetWindowShapeRegion(dpy, w, ShapeInput, 0, 0, empty);
-    XFixesDestroyRegion(dpy, empty);
-    XFlush(dpy);
     if (ndone == (int)(sizeof done_win / sizeof *done_win)) ndone = 0;
     done_win[ndone++] = w;
+    set_input_passthrough(w, !remix_menu);
     fprintf(stderr, "th-cursor-lock: Remix window 0x%lx now lets the mouse through to the game\n", w);
+}
+
+/* Alt+X opens and closes the Remix menu, which is drawn in Remix's own window: while it is open, that
+ * window takes the mouse again and the pointer is shown, so the menu can be used. The keys are seen as
+ * XInput2 raw events, which leaves them with the game and Remix. */
+static void set_remix_menu(int open)
+{
+    if (open == remix_menu) return;
+    remix_menu = open;
+    for (int i = 0; i < ndone; i++) set_input_passthrough(done_win[i], !open);
+    if (open && pointer_hidden) { XFixesShowCursor(dpy, root); pointer_hidden = 0; }
+    if (!open && hide_pointer && nbar && !pointer_hidden) { XFixesHideCursor(dpy, root); pointer_hidden = 1; }
+    XFlush(dpy);
+    fprintf(stderr, "th-cursor-lock: Remix menu %s\n", open ? "open: mouse to Remix" : "closed: mouse to the game");
+}
+
+static int xi_opcode = -1, alt_down;
+static KeyCode kc_alt_l, kc_alt_r, kc_x;
+
+static void watch_alt_x(void)
+{
+    int ev, er, maj = 2, min = 0;
+    if (!XQueryExtension(dpy, "XInputExtension", &xi_opcode, &ev, &er) || XIQueryVersion(dpy, &maj, &min) != Success) {
+        xi_opcode = -1;
+        fprintf(stderr, "th-cursor-lock: no XInput2; the Remix menu won't get the mouse\n");
+        return;
+    }
+    unsigned char bits[XIMaskLen(XI_LASTEVENT)] = {0};
+    XISetMask(bits, XI_RawKeyPress);
+    XISetMask(bits, XI_RawKeyRelease);
+    XIEventMask m = { XIAllMasterDevices, sizeof bits, bits };
+    XISelectEvents(dpy, root, &m, 1);
+    kc_alt_l = XKeysymToKeycode(dpy, XK_Alt_L);
+    kc_alt_r = XKeysymToKeycode(dpy, XK_Alt_R);
+    kc_x = XKeysymToKeycode(dpy, XK_x);
+}
+
+static void handle_events(int game_focused)
+{
+    while (XPending(dpy)) {
+        XEvent e;
+        XNextEvent(dpy, &e);
+        if (e.type != GenericEvent || e.xcookie.extension != xi_opcode || !XGetEventData(dpy, &e.xcookie)) continue;
+        const XIRawEvent *r = e.xcookie.data;
+        int down = e.xcookie.evtype == XI_RawKeyPress;
+        if (r->detail == kc_alt_l || r->detail == kc_alt_r) alt_down = down;
+        else if (down && r->detail == kc_x && alt_down && game_focused) set_remix_menu(!remix_menu);
+        XFreeEventData(dpy, &e.xcookie);
+    }
 }
 
 /* top-level windows and their children (the window manager wraps clients in frame windows) */
@@ -161,6 +224,7 @@ int main(int argc, char **argv)
     root = DefaultRootWindow(dpy);
     a_active = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
     a_pid = XInternAtom(dpy, "_NET_WM_PID", False);
+    if (remix_passthrough) watch_alt_x();
     signal(SIGTERM, on_signal); signal(SIGINT, on_signal); signal(SIGHUP, on_signal);
 
     int cx = 0, cy = 0, cw = 0, ch = 0;   /* currently locked rect */
@@ -192,7 +256,7 @@ int main(int argc, char **argv)
             if (XQueryPointer(dpy, root, &r, &c, &px, &py, &wx, &wy, &m) &&
                 (px < x || py < y || px >= x2 || py >= y2))
                 XWarpPointer(dpy, None, root, 0, 0, 0, 0, x + (int)wd / 2, y + (int)ht / 2);
-            if (hide_pointer) { XFixesHideCursor(dpy, root); pointer_hidden = 1; }
+            if (hide_pointer && !remix_menu) { XFixesHideCursor(dpy, root); pointer_hidden = 1; }
             XFlush(dpy);
             cx = x; cy = y; cw = (int)wd; ch = (int)ht;
             fprintf(stderr, "th-cursor-lock: locked to %ux%u+%d+%d\n", wd, ht, x, y);
@@ -200,7 +264,10 @@ int main(int argc, char **argv)
             drop_barriers();
             fprintf(stderr, "th-cursor-lock: released\n");
         }
-        usleep(100 * 1000);
+        /* wait up to 100 ms, waking at once for key events (Alt+X) */
+        struct pollfd pfd = { ConnectionNumber(dpy), POLLIN, 0 };
+        if (!XPending(dpy)) poll(&pfd, 1, 100);
+        handle_events(lock);
     }
     drop_barriers();
     XCloseDisplay(dpy);

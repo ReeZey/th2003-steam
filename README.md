@@ -82,7 +82,7 @@ Path tracing with Remix Plus, in a copy of the game folder: see [rtx/README.md](
 
 - Proton picks its built-in `wsock32` unless told otherwise. `play-proton.sh` sets `WINEDLLOVERRIDES=wsock32=n,b` for you.
 - The mouse lock uses X11 pointer barriers, so nothing is written to the Wine prefix. Don't use Wine's `GrabFullscreen` option or gamescope instead: the first turns this game's screen black, and the game hangs at startup in the second.
-- The prebuilt `th-cursor-lock` needs glibc 2.34+, libX11 and libXfixes. `install.sh` rebuilds it with gcc if it can't run.
+- The prebuilt `th-cursor-lock` needs glibc 2.34+, libX11, libXfixes and libXi. `install.sh` rebuilds it with gcc if it can't run.
 
 ## Building
 

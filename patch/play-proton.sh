@@ -38,27 +38,14 @@ export STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_ROOT"
 export STEAM_COMPAT_DATA_PATH="$TH_PREFIX"
 export STEAM_COMPAT_INSTALL_PATH="$GAME_DIR"
 export SteamAppId=480 SteamGameId=480
-OVERRIDES="wsock32=n,b"
-LOCK_ARGS=()
-
-# RTX Remix (rtx/install-rtx.sh): d3d8.dll is d3d8to9 and d3d9.dll is the Remix bridge, both next to
-# the exe, so Proton must load those instead of its own. Remix's renderer runs in a separate process
-# whose window covers the game's: th-cursor-lock -R lets the mouse through to the game, and -H hides
-# the system pointer the game can no longer hide itself.
-if [[ -f "$GAME_DIR/d3d9.dll" && -d "$GAME_DIR/.trex" ]]; then
-    echo "RTX Remix install found"
-    OVERRIDES+=";d3d8=n,b;d3d9=n,b"
-    LOCK_ARGS=(-R -H)
-    export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-info}"   # Remix logs nothing under Proton otherwise
-fi
-export WINEDLLOVERRIDES="$OVERRIDES${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+export WINEDLLOVERRIDES="wsock32=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
 
 # Keep the mouse pointer inside the game window while it's focused, so it can't wander onto another
 # monitor and click other windows. Done from here (X11 pointer barriers via th-cursor-lock) rather than
 # with Wine settings in the prefix. TH_CURSORLOCK=0 turns it off.
 if [[ "${TH_CURSORLOCK:-1}" != 0 && -n "${DISPLAY:-}" && " $* " != *" -Dedicated "* ]]; then
     if [[ -x "$GAME_DIR/th-cursor-lock" ]]; then
-        "$GAME_DIR/th-cursor-lock" -p $$ "${LOCK_ARGS[@]}" &
+        "$GAME_DIR/th-cursor-lock" -p $$ &
     else
         echo "Warning: th-cursor-lock missing - the mouse can leave the game window." >&2
     fi

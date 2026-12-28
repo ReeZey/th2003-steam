@@ -53,7 +53,8 @@ texture hashes and results. In short: the tuned result still looked worse than t
 - **Sky and shadows:** the game draws no sky (it clears to its fog colour), and its sky light lit
   everything evenly, without shadows. The physical sky (`rtx.skyMode = 1`, settings in TESTED.md) gives
   a real sun, long tree shadows and a warm haze. The shim steers that sun from the game's own sun, so it
-  rises and sets with the game clock (`sunfollow`, MCP `remix_sun`). Terrain needs
+  rises and sets with the game clock (`sunfollow`, MCP `remix_sun`), but never lower than 22 degrees by day
+  (`sunmin`): a lower sun shows the terrain's flat triangles as patches. Terrain needs
   `rtx.smoothNormalsTextures`, or a low sun stripes the slopes.
 - **Terrain seams:** each terrain patch blends several textures (ice, gravel, snow) in the original;
   Remix keeps one layer, so patches end in hard straight edges. Remix Plus's terrain baker

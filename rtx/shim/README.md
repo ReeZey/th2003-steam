@@ -79,7 +79,9 @@ as dry rock with water only in the dips. Control port: `water <cm>`, 0 off.
 
 With the physical sky (`rtx.skyMode = 1`) the shim steers its sun from the game's: every 30 frames it takes the
 strongest directional light and sets `rtx.atmosphere.sunElevation` and `sunRotation`, so the sun rises with the
-game clock. It never goes below -4 degrees, where the sky turns black. Control port: `sunfollow <0|1>`,
+game clock. It never goes below -4 degrees, where the sky turns black. The daytime sun is kept at least 22 degrees
+up (the rest of the arc rescaled, twilight eased up to it): under a lower sun the terrain's large flat triangles
+show as hard-edged light and dark patches. `sunmin <deg>` changes the floor, `sunmin 0` follows the game exactly. Control port: `sunfollow <0|1>`,
 `sunoffset <deg>` (azimuth correction, 0 matches), `camera` (view direction); `TH_SUNFOLLOW=0` starts with it off
 (MCP: `remix_sun`, which can also hold the sun at an elevation to test a time of day).
 

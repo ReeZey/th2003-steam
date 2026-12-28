@@ -11,6 +11,7 @@
  *      set <rtx.option> <value>   Remix's SetConfigVariable (the user layer, as the Alt+X menu writes)
  *      unlit <0|1>                turn the terrain fix off or on
  *      tdebug <n>                 terrain debugging: 1 skip base passes, 2 skip blended layers, 4 base without detail
+ *      trees <n>                  tree fix: 0 off, 1 cutout, 2 texture colour, 3 both (default); >3 sets the alpha ref
  *      status                     frames presented, terrain draws, whether the Remix API is up
  *    Commands are applied on the game's render thread, right before Present. Replies: "ok ...", "err ...".
  *    Through the 32-bit bridge SetConfigVariable reports success even for a key that is not an option.
@@ -145,9 +146,45 @@ static void logStates(IDirect3DDevice9 *d)
     }
 }
 
+/* Trees: FVF XYZ|NORMAL|DIFFUSE|TEX2, alpha test at ref 1 plus alpha blending, stage 0 texture * diffuse with the
+ * diffuse colour from the material. Remix renders the blend as half-transparent needles, and reads "diffuse" as
+ * the vertex colour, which the far tree models leave at 00000000: they came out black. Bit 1 draws them as
+ * cutouts (blending off, alpha ref 128), bit 2 takes colour and alpha from the texture alone. */
+static volatile LONG treeFix = 3; /* 1 cutout, 2 texture colour; "trees <n>": 0..3 sets these, >3 the alpha ref */
+static volatile LONG treeRef = 128;
+static int isTree(IDirect3DDevice9 *d)
+{
+    DWORD fvf = 0, at = 0, ab = 0;
+    IDirect3DDevice9_GetFVF(d, &fvf);
+    if (fvf != (D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_DIFFUSE | D3DFVF_TEX2)) return 0;
+    IDirect3DDevice9_GetRenderState(d, D3DRS_ALPHATESTENABLE, &at);
+    IDirect3DDevice9_GetRenderState(d, D3DRS_ALPHABLENDENABLE, &ab);
+    return at && ab;
+}
 static HRESULT STDMETHODCALLTYPE hkDIP(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT num,
                                        UINT start, UINT prims)
 {
+    if (isTree(d)) {
+        if (!treeFix) return realDIP(d, t, base, minIdx, num, start, prims);
+        DWORD ref = 0, cop = 0, aop = 0;
+        IDirect3DDevice9_GetRenderState(d, D3DRS_ALPHAREF, &ref);
+        IDirect3DDevice9_GetTextureStageState(d, 0, D3DTSS_COLOROP, &cop);
+        IDirect3DDevice9_GetTextureStageState(d, 0, D3DTSS_ALPHAOP, &aop);
+        if (treeFix & 1) {
+            IDirect3DDevice9_SetRenderState(d, D3DRS_ALPHABLENDENABLE, FALSE);
+            IDirect3DDevice9_SetRenderState(d, D3DRS_ALPHAREF, (DWORD)treeRef);
+        }
+        if (treeFix & 2) { /* the game's colour comes from the material; Remix would multiply by the vertex colour */
+            IDirect3DDevice9_SetTextureStageState(d, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+            IDirect3DDevice9_SetTextureStageState(d, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+        }
+        HRESULT hr = realDIP(d, t, base, minIdx, num, start, prims);
+        IDirect3DDevice9_SetTextureStageState(d, 0, D3DTSS_COLOROP, cop);
+        IDirect3DDevice9_SetTextureStageState(d, 0, D3DTSS_ALPHAOP, aop);
+        IDirect3DDevice9_SetRenderState(d, D3DRS_ALPHAREF, ref);
+        IDirect3DDevice9_SetRenderState(d, D3DRS_ALPHABLENDENABLE, TRUE);
+        return hr;
+    }
     if (!isTerrain(d, t, num, prims)) return realDIP(d, t, base, minIdx, num, start, prims);
     if (logged < 6) logStates(d), logged++;
     InterlockedIncrement(&terrainDraws);
@@ -237,12 +274,17 @@ static void runCommand(void)
         InterlockedExchange(&tdebug, atoi(line + 7));
         logmsg("terrain debug %ld\n", tdebug);
         snprintf(cmdReply, sizeof cmdReply, "ok terrain debug %ld (1 skip base, 2 skip layers, 4 base without detail)", tdebug);
+    } else if (!strncmp(line, "trees ", 6)) {
+        int v = atoi(line + 6);
+        if (v > 3) InterlockedExchange(&treeRef, v);
+        else InterlockedExchange(&treeFix, v);
+        snprintf(cmdReply, sizeof cmdReply, "ok trees fix %ld ref %ld", treeFix, treeRef);
     } else if (!strcmp(line, "status")) {
         remixInit();
         snprintf(cmdReply, sizeof cmdReply, "ok frames %ld terrain_draws %ld unlit %ld remix_api %s", frames,
                  terrainDraws, unlit, remixState == 1 ? "up" : "down");
     } else {
-        snprintf(cmdReply, sizeof cmdReply, "err unknown command (set, unlit, tdebug, status)");
+        snprintf(cmdReply, sizeof cmdReply, "err unknown command (set, unlit, tdebug, trees, status)");
     }
 }
 

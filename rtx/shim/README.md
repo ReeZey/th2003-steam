@@ -67,6 +67,11 @@ To find which terrain pass an artefact comes from, the control port takes `tdebu
 `remix_terrain_debug`): 1 skips the base passes (two texture sets), 2 the blended layer passes, 4 draws the base
 passes without their detail texture; 0 turns it off.
 
+Solid models in the tree format (FVF `0x252` without alpha test or blending: trunks, the rifle, animals) are
+darkened by a texture factor, `0x585858`. Their textures are pale and low in contrast and the game darkens them
+with its weak lighting (about 0.6 at dawn); in Remix's sunlight the trunks showed pale beige. Remix takes the
+factor into the albedo. Control port: `bark <hex>`, 0 off.
+
 Water draws (FVF `XYZ|NORMAL|TEX3`, both passes) are lifted 30 cm through their world transform. The game draws
 water without depth writes over a riverbed that in fords and along the banks is a little above the water plane,
 and its raster depth test still lets the water cover it; Remix traces the real geometry, so there the bed showed

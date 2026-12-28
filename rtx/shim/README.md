@@ -51,9 +51,14 @@ cp /path/to/d3dt.dll .
 python3 -c "p='d3d8.dll';b=open(p,'rb').read();assert b.count(b'd3d9.dll\0')==1;open(p,'wb').write(b.replace(b'd3d9.dll\0',b'd3dt.dll\0'))"
 ```
 
-`Game/rtx.conf` for the terrain: `rtx.terrainBaker.enableBaking = True`, `rtx.zUp = True`, the map's terrain
+`Game/rtx.conf` for the terrain: `rtx.terrainBaker.enableBaking = True`, `rtx.zUp = False` with
+`rtx.leftHandedCoordinateSystem = True` (with `zUp = True` the ground bakes in streaks), the map's terrain
 layers in `rtx.terrainTextures`, and `rtx.terrainBaker.cascadeMap.levelResolution = 4096`, `maxLevels = 8`,
 `expandLastCascade = True` (see `../TESTED.md`). The shim writes `thshim.log` next to the exe.
 `TH_TERRAINUNLIT=0` starts with the terrain fix off.
+
+To find which terrain pass an artefact comes from, the control port takes `tdebug <n>` (MCP:
+`remix_terrain_debug`): 1 skips the base passes (two texture sets), 2 the blended layer passes, 4 draws the base
+passes without their detail texture; 0 turns it off.
 
 To remove: restore `d3d8.dll.before-thshim` and delete `d3dt.dll`.

@@ -13,6 +13,7 @@ Tools:
     remix_status          is the game running, frames, terrain draws, Remix API up
     remix_set_option      set any rtx.* option live (Remix's user layer, like the Alt+X menu)
     remix_terrain_unlit   turn the shim's terrain fix on or off live
+    remix_terrain_debug   skip terrain passes live, to find what a terrain artefact comes from
     remix_screenshot      capture the game window (it has to be visible) as an image
     remix_texture_tags    the texture tags set in the Alt+X menu, from the Remix log
     remix_persist_option  write an option into Game/rtx.conf, keeping its comments (applies at next start)
@@ -87,6 +88,11 @@ def tool_terrain_unlit(a):
     return text(reply, reply.startswith("err"))
 
 
+def tool_terrain_debug(a):
+    reply = shim(f"tdebug {int(a.get('mode', 0))}")
+    return text(reply, reply.startswith("err"))
+
+
 def tool_screenshot(a):
     g = game_geometry()
     if not g:
@@ -152,6 +158,10 @@ TOOLS = {
     "remix_terrain_unlit": (tool_terrain_unlit, "Turn the shim's terrain fix (terrain drawn without the game's "
                             "time-of-day lighting, for the terrain baker) on or off live.",
                             {"enabled": {"type": "boolean"}}),
+    "remix_terrain_debug": (tool_terrain_debug, "Terrain debugging in the shim: 0 off, 1 skip the base passes "
+                            "(two texture sets), 2 skip the blended layer passes, 4 base passes without their detail "
+                            "texture. Bits combine.",
+                            {"mode": {"type": "integer"}}),
     "remix_screenshot": (tool_screenshot, "Capture the game window as an image. The game has to be visible on "
                          "screen (and Remix only draws while it is in front).",
                          {"width": {"type": "integer", "description": "scaled width, default 1280"},
@@ -164,7 +174,7 @@ TOOLS = {
                              {"key": {"type": "string"}, "value": {"type": "string"},
                               "comment": {"type": "string", "description": "comment line for a new option"}}),
 }
-REQUIRED = {"remix_set_option": ["key", "value"], "remix_terrain_unlit": ["enabled"],
+REQUIRED = {"remix_set_option": ["key", "value"], "remix_terrain_unlit": ["enabled"], "remix_terrain_debug": ["mode"],
             "remix_persist_option": ["key", "value"]}
 
 

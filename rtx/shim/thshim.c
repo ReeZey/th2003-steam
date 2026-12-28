@@ -12,6 +12,8 @@
  *      unlit <0|1>                turn the terrain fix off or on
  *      tdebug <n>                 terrain debugging: 1 skip base passes, 2 skip blended layers, 4 base without detail
  *      trees <n>                  tree fix: 0 off, 1 cutout, 2 texture colour, 3 both (default); >3 sets the alpha ref
+ *      sunfollow <0|1>            steer the physical sky's sun from the game's sun (default on)
+ *      sunoffset <deg>            turn the followed sun's azimuth; camera: print the view direction
  *      status                     frames presented, terrain draws, whether the Remix API is up
  *    Commands are applied on the game's render thread, right before Present. Replies: "ok ...", "err ...".
  *    Through the 32-bit bridge SetConfigVariable reports success even for a key that is not an option.
@@ -19,7 +21,7 @@
  *
  * Install: d3d8.dll (d3d8to9) imports Direct3DCreate9 from "d3d9.dll"; patch that name to "d3dt.dll" and put
  * this as d3dt.dll next to TH2003.exe. It loads the real d3d9.dll (Remix) from the same folder.
- * TH_TERRAINUNLIT=0 starts with the terrain fix off. TH_SHIM_PORT=0 turns the control port off.
+ * TH_TERRAINUNLIT=0 starts with the terrain fix off, TH_SUNFOLLOW=0 without sun follow. TH_SHIM_PORT=0 turns the control port off.
  * Writes thshim.log next to the exe.
  *
  * Build: i686-w64-mingw32-gcc -O2 -shared -o d3dt.dll thshim.c -Wl,--kill-at -static-libgcc -lws2_32
@@ -249,6 +251,51 @@ static HANDLE cmdDone;
 static char cmdLine[2048], cmdReply[256];
 static volatile LONG cmdPending;
 
+/* Sun follow: the physical sky's sun (rtx.atmosphere.sunElevation / sunRotation) is steered from the game's
+ * own sun, the strongest directional light, so it moves with the game's clock. "sunfollow <0|1>",
+ * TH_SUNFOLLOW=0 at start; "sunoffset <deg>" turns the azimuth (0 matches: checked against the camera and the
+ * shadows). The game's sun rises from about 10 degrees at the dawn start. "camera" prints the view direction. */
+static volatile LONG sunFollow = 1;
+static volatile LONG sunOffset;
+static float lastElev = 1000, lastAz = 1000;
+static D3DMATRIX lastView;
+static void followSun(IDirect3DDevice9 *d)
+{
+    IDirect3DDevice9_GetTransform(d, D3DTS_VIEW, &lastView);
+    int best = -1;
+    float bestI = -1;
+    D3DLIGHT9 sun;
+    for (int i = 0; i < 4; i++) {
+        D3DLIGHT9 l;
+        if (FAILED(IDirect3DDevice9_GetLight(d, i, &l)) || l.Type != D3DLIGHT_DIRECTIONAL) continue;
+        float in = l.Diffuse.r + l.Diffuse.g + l.Diffuse.b;
+        if (in > bestI) best = i, bestI = in, sun = l;
+    }
+    if (best < 0) return;
+    float x = -sun.Direction.x, y = -sun.Direction.y, z = -sun.Direction.z; /* towards the sun */
+    float len = __builtin_sqrtf(x * x + y * y + z * z);
+    if (len < 1e-4f) return;
+    float elev = __builtin_asinf(y / len) * 57.29578f;
+    if (elev < -4) elev = -4; /* below that the physical sky goes black; keep a playable twilight */
+    float az = __builtin_atan2f(x, z) * 57.29578f + (float)sunOffset;
+    while (az < 0) az += 360;
+    while (az >= 360) az -= 360;
+    float daz = az - lastAz;
+    if (daz < 0) daz = -daz;
+    if (elev - lastElev < 0.2f && lastElev - elev < 0.2f && daz < 0.5f) return;
+    remixInit();
+    if (!remixSetConfig) return;
+    char v[32];
+    snprintf(v, sizeof v, "%.2f", elev);
+    remixSetConfig("rtx.atmosphere.sunElevation", v);
+    snprintf(v, sizeof v, "%.2f", az);
+    remixSetConfig("rtx.atmosphere.sunRotation", v);
+    if (lastElev > 999 || (int)(elev * 2) != (int)(lastElev * 2))
+        logmsg("sun: light %d dir %.2f %.2f %.2f -> elevation %.1f rotation %.1f\n", best, sun.Direction.x, sun.Direction.y,
+               sun.Direction.z, elev, az);
+    lastElev = elev, lastAz = az;
+}
+
 static void runCommand(void)
 {
     char *line = cmdLine, *arg;
@@ -279,6 +326,17 @@ static void runCommand(void)
         if (v > 3) InterlockedExchange(&treeRef, v);
         else InterlockedExchange(&treeFix, v);
         snprintf(cmdReply, sizeof cmdReply, "ok trees fix %ld ref %ld", treeFix, treeRef);
+    } else if (!strncmp(line, "sunfollow ", 10)) {
+        InterlockedExchange(&sunFollow, atoi(line + 10) != 0);
+        lastElev = lastAz = 1000;
+        snprintf(cmdReply, sizeof cmdReply, "ok sun follow %ld offset %ld", sunFollow, sunOffset);
+    } else if (!strncmp(line, "sunoffset ", 10)) {
+        InterlockedExchange(&sunOffset, atoi(line + 10));
+        lastElev = lastAz = 1000;
+        snprintf(cmdReply, sizeof cmdReply, "ok sun follow %ld offset %ld", sunFollow, sunOffset);
+    } else if (!strcmp(line, "camera")) {
+        D3DMATRIX v = lastView;
+        snprintf(cmdReply, sizeof cmdReply, "ok camera forward %.2f %.2f %.2f right %.2f %.2f %.2f", v._13, v._23, v._33, v._11, v._21, v._31);
     } else if (!strcmp(line, "status")) {
         remixInit();
         snprintf(cmdReply, sizeof cmdReply, "ok frames %ld terrain_draws %ld unlit %ld remix_api %s", frames,
@@ -291,6 +349,7 @@ static void runCommand(void)
 static HRESULT STDMETHODCALLTYPE hkPresent(IDirect3DDevice9 *d, const RECT *a, const RECT *b, HWND w, const RGNDATA *r)
 {
     InterlockedIncrement(&frames);
+    if (sunFollow && frames % 30 == 0) followSun(d);
     if (cmdPending) {
         EnterCriticalSection(&cmdLock);
         if (cmdPending) {
@@ -377,6 +436,8 @@ __declspec(dllexport) IDirect3D9 *WINAPI Direct3DCreate9(UINT sdk)
 {
     static int started;
     char path[MAX_PATH], lp[MAX_PATH + 16], *slash;
+    const char *sf = getenv("TH_SUNFOLLOW");
+    if (sf && *sf == '0') sunFollow = 0;
     const char *env = getenv("TH_TERRAINUNLIT");
     if (env && env[0] == '0') unlit = 0;
 

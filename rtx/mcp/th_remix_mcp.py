@@ -15,6 +15,7 @@ Tools:
     remix_terrain_unlit   turn the shim's terrain fix on or off live
     remix_terrain_debug   skip terrain passes live, to find what a terrain artefact comes from
     remix_trees           the shim's tree fix on or off live
+    remix_sun             make the physical sky's sun follow the game's sun, or hold it to test a time of day
     remix_screenshot      capture the game window (it has to be visible) as an image
     remix_texture_tags    the texture tags set in the Alt+X menu, from the Remix log
     remix_persist_option  write an option into Game/rtx.conf, keeping its comments (applies at next start)
@@ -99,6 +100,18 @@ def tool_trees(a):
     return text(reply, reply.startswith("err"))
 
 
+def tool_sun(a):
+    if "elevation" in a:
+        reply = shim("sunfollow 0")
+        if not reply.startswith("err"):
+            reply = shim(f"set rtx.atmosphere.sunElevation {float(a['elevation'])}")
+        return text(reply + " (follow off: set follow true to hand the sun back to the game)", reply.startswith("err"))
+    reply = shim(f"sunfollow {1 if a.get('follow', True) else 0}")
+    if "offset" in a and not reply.startswith("err"):
+        reply = shim(f"sunoffset {int(a['offset'])}")
+    return text(reply, reply.startswith("err"))
+
+
 def tool_screenshot(a):
     g = game_geometry()
     if not g:
@@ -171,6 +184,11 @@ TOOLS = {
     "remix_trees": (tool_trees, "The shim's tree fix live: 0 off, 1 draw trees as cutouts, 2 colour from the texture "
                     "alone (far trees otherwise black), 3 both (default). Above 3: the cutout alpha threshold.",
                     {"mode": {"type": "integer"}}),
+    "remix_sun": (tool_sun, "The physical sky's sun. By default the shim steers it from the game's own sun (its "
+                  "strongest directional light), so it moves with the game clock. elevation: stop following and hold "
+                  "the sun at this many degrees, to test a time of day. follow: true hands it back to the game.",
+                  {"follow": {"type": "boolean"}, "elevation": {"type": "number"},
+                   "offset": {"type": "integer", "description": "azimuth offset in degrees, 0 lines up with the game"}}),
     "remix_screenshot": (tool_screenshot, "Capture the game window as an image. The game has to be visible on "
                          "screen (and Remix only draws while it is in front).",
                          {"width": {"type": "integer", "description": "scaled width, default 1280"},

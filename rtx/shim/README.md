@@ -67,4 +67,10 @@ To find which terrain pass an artefact comes from, the control port takes `tdebu
 `remix_terrain_debug`): 1 skips the base passes (two texture sets), 2 the blended layer passes, 4 draws the base
 passes without their detail texture; 0 turns it off.
 
+With the physical sky (`rtx.skyMode = 1`) the shim steers its sun from the game's: every 30 frames it takes the
+strongest directional light and sets `rtx.atmosphere.sunElevation` and `sunRotation`, so the sun rises with the
+game clock. It never goes below -4 degrees, where the sky turns black. Control port: `sunfollow <0|1>`,
+`sunoffset <deg>` (azimuth correction, 0 matches), `camera` (view direction); `TH_SUNFOLLOW=0` starts with it off
+(MCP: `remix_sun`, which can also hold the sun at an elevation to test a time of day).
+
 To remove: restore `d3d8.dll.before-thshim` and delete `d3dt.dll`.

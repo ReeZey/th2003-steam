@@ -1,0 +1,59 @@
+# thshim: terrain fix and live Remix control (experimental)
+
+A small Direct3D 9 shim between d3d8to9 and RTX Remix. Not installed by `install-rtx.sh` yet.
+
+## 1. Terrain without the game's time-of-day lighting
+
+The game colours each terrain patch with per-vertex colours: RGB holds its time-of-day lighting (dark and
+bluish at dawn), alpha holds the fade between texture layers (sand, river cobble, snow). It also lights the
+terrain with fixed-function lighting. Remix's terrain baker (`rtx.terrainBaker`) draws the layers the way the
+game does, so with the baker on the ground came out as dark as the game's clock: dark grey at 6:00, about right
+from 7:00. Remix's `rtx.ignoreBakedLightingTextures` and `rtx.ignoreAllVertexColorBakedLighting` didn't change
+the bake.
+
+For terrain patches only (289 vertices, 512 triangles) the shim turns lighting off and takes texture stage 0's
+colour from the texture alone, keeping the alpha. The baker then gets the textures at full brightness with the
+fade intact, and Remix does the lighting. Result: bright ground at dawn, with the cobble fading into the sand by
+the river. Open: horizontal streaks in the bake a few metres out, and the sand is paler than the original (the
+vertex colours also carried a tan tint).
+
+## 2. Live control
+
+The shim listens on `127.0.0.1:47812` (`TH_SHIM_PORT`, 0 turns it off) for one command per line:
+
+| command | |
+|---|---|
+| `set <rtx.option> <value>` | Remix's `SetConfigVariable`: the user layer, as the Alt+X menu writes. Through the 32-bit bridge it reports success even for unknown keys. |
+| `unlit <0\|1>` | terrain fix off or on |
+| `status` | frames presented, terrain draws, terrain fix, Remix API state |
+
+Commands run on the game's render thread before Present, so they need the game in front (Remix only draws
+then). The Remix API has to be enabled in `.trex/bridge.conf`: `exposeRemixApi = True` (in `rtx/bridge.conf`).
+
+[`../mcp/th_remix_mcp.py`](../mcp/th_remix_mcp.py) is an MCP server in front of it, so an AI agent can change
+options, take screenshots of the game, read the texture tags set in the menu, and write the settings that worked
+into `Game/rtx.conf`:
+
+```sh
+claude mcp add th-remix -- python3 /path/to/rtx/mcp/th_remix_mcp.py "/path/to/Trophy Hunter 2003 RTX"
+```
+
+It needs Python 3, and ffmpeg, xdotool and xwininfo for screenshots (X11).
+
+## Build and install
+
+```sh
+i686-w64-mingw32-gcc -O2 -shared -o d3dt.dll thshim.c -Wl,--kill-at -static-libgcc -lws2_32
+cd "/path/to/Trophy Hunter 2003 RTX"
+cp d3d8.dll d3d8.dll.before-thshim
+cp /path/to/d3dt.dll .
+# d3d8to9 imports Direct3DCreate9 from "d3d9.dll": point it at the shim (same length)
+python3 -c "p='d3d8.dll';b=open(p,'rb').read();assert b.count(b'd3d9.dll\0')==1;open(p,'wb').write(b.replace(b'd3d9.dll\0',b'd3dt.dll\0'))"
+```
+
+`Game/rtx.conf` for the terrain: `rtx.terrainBaker.enableBaking = True`, `rtx.zUp = True`, the map's terrain
+layers in `rtx.terrainTextures`, and `rtx.terrainBaker.cascadeMap.levelResolution = 4096`, `maxLevels = 8`,
+`expandLastCascade = True` (see `../TESTED.md`). The shim writes `thshim.log` next to the exe.
+`TH_TERRAINUNLIT=0` starts with the terrain fix off.
+
+To remove: restore `d3d8.dll.before-thshim` and delete `d3dt.dll`.

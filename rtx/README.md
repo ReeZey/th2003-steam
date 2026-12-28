@@ -44,6 +44,9 @@ The installer downloads [d3d8to9](https://github.com/crosire/d3d8to9) itself and
 
 ## Known issues / to do
 
+[shim/](shim/README.md) is an experimental d3d9 shim that fixes the dark terrain bake and lets an AI agent
+change Remix options live through an MCP server ([mcp/](mcp/th_remix_mcp.py)).
+
 [TESTED.md](TESTED.md) has what was tried for the sky, terrain, grass and mountain panorama, with the
 texture hashes and results. In short: the tuned result still looked worse than the game without Remix.
 

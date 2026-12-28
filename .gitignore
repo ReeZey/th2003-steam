@@ -2,3 +2,4 @@ build/
 *.log
 steamnet.ini
 rtx/ringfirst/*.dll
+rtx/shim/*.dll

@@ -49,6 +49,11 @@ Traced with apitrace on the game without Remix:
 | Ground missing with NUMOS (trunks go on into sky) | `rtx.skyAutoDetect = 0`: auto-detect takes the first draws (the terrain) as sky | ground back |
 | Ground textureless, mirrors the sky | `rtx.terrainBaker.enableBaking = False`: with NUMOS and auto-detect off the bake comes out empty | textured, terrain seams can return |
 | `rtx.atmosphere.hazeMode = 1` (v3 haze) | | no visible difference |
+| No shadows, flat light (after the axis fix) | game's lights logged by the shim: a warm sun 10 degrees up (direction -0.98, -0.18, 0) and a bluish fill from the opposite side; ignoring them changed almost nothing, so the bright game sky lit everything. A stronger converted sun (`rtx.lightConversionDistantLightFixedIntensity = 40`) blew out the scene, lower `rtx.skyBrightness` only greyed it | the game's sky can't give shadows |
+| Physical sky again, after the axis fix | `rtx.skyMode = 1`, `rtx.skyAutoDetect = 0`, `rtx.atmosphere.unitsPerMeter = 1`, `cloudEnabled = False`, `rtx.numos.gameFogInHaze = False`, `rtx.ignoreGameDirectionalLights = True`. With `zUp = False` + left-handed the ground and the terrain bake now work with it | blue sky, a real sun, sharp tree shadows |
+| Low sun and haze like the game's dawn | `rtx.atmosphere.sunElevation = 15` (live), `rtx.atmosphere.fogVisibilityMeters = 800`, `rtx.atmosphere.fogTint = 1.0, 0.88, 0.7` (live). `timeOfDayHours` didn't change the sun live | warm hazy horizon, long shadows. The sun stays put: the game clock isn't followed |
+| Sawtooth stripes on sloped ground at a low sun | `rtx.smoothNormalsTextures` = the terrain textures. Terrain vertices have no normals, so alternate triangles of a slope faced away from the sun. Not the mountain ring (ignoring it didn't help) and not the bake (baker off kept them); texture lists only apply after a restart | fixed |
+| Mountain panorama ring with the physical sky | `rtx.ignoreTextures` += `0x9B251CB65592C18D` | no ring standing around the camera; the haze covers the distance |
 | See-through grass | `rtx.hairCardTextures = 0x0EFAE2949B287FDA, 0x4637792C1B2BBB26, 0xD707AE46C2AFC24D` (short grass, weeds, tall grass) | solid blades |
 
 ## The mountain panorama (`0x9B251CB65592C18D`)

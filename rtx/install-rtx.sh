@@ -11,6 +11,7 @@
 #   - unpacks Remix Plus (the zip you downloaded from github.com/RemixPlus/remix-plus, x86 build)
 #   - downloads crosire's d3d8to9 (Direct3D 8 -> 9, which Remix needs) and checks its sha256
 #   - writes the Remix settings this game needs: Game/rtx.conf, Game/dxvk.conf, .trex/bridge.conf
+#   - installs the water material mod (rtx-remix/mods/th2003-water)
 #   - turns off the engine's own shadow maps and reflections in Game/Aspen.cfg (Remix replaces them)
 #   - sets full texture detail in Game/Aspen.cfg (sharper textures; Remix texture tags depend on it)
 #   - sets the game to the monitor's current resolution, so Remix needs no display mode switch
@@ -79,6 +80,11 @@ for f in rtx.conf dxvk.conf; do
 done
 cp -f "$HERE/bridge.conf" "$GAME/.trex/bridge.conf"
 echo "  + .trex/bridge.conf"
+
+# Replacement materials (Remix loads rtx-remix/mods/*/mod.usda): the river and lake water.
+mkdir -p "$GAME/rtx-remix/mods"
+cp -rf "$HERE/mods/th2003-water" "$GAME/rtx-remix/mods/"
+echo "  + rtx-remix/mods/th2003-water"
 
 cfg="$GAME/Game/Aspen.cfg"
 if [[ -f "$cfg" ]]; then

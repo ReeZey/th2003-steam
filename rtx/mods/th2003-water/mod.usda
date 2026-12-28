@@ -1,0 +1,42 @@
+#usda 1.0
+(
+    doc = "Trophy Hunter 2003: river and lake water as Remix translucent water with a blue-grey diffuse layer"
+    upAxis = "Z"
+)
+
+# Replaces the material of the game's water texture (Remix hash 300438DE258C0BC2, at full texture detail).
+# The water's second layer, a sphere-map reflection (7C2AEAC9E2FA7A52), is ignored in rtx.conf: Remix
+# reflects the real scene instead.
+over "RootNode"
+{
+    over "Looks"
+    {
+        def Material "mat_300438DE258C0BC2"
+        {
+            token outputs:mdl:displacement.connect = </RootNode/Looks/mat_300438DE258C0BC2/Shader.outputs:out>
+            token outputs:mdl:surface.connect = </RootNode/Looks/mat_300438DE258C0BC2/Shader.outputs:out>
+            token outputs:mdl:volume.connect = </RootNode/Looks/mat_300438DE258C0BC2/Shader.outputs:out>
+
+            def Shader "Shader"
+            {
+                uniform token info:implementationSource = "sourceAsset"
+                uniform asset info:mdl:sourceAsset = @AperturePBR_Translucent.mdl@
+                uniform token info:mdl:sourceAsset:subIdentifier = "AperturePBR_Translucent"
+                # above water's real 1.33, for a stronger mirror over the dark diffuse layer
+                float inputs:ior_constant = 1.8
+                # diffuse layer: a blue-grey noise in the colour of the game's water texture
+                # (made by ../make-water-texture.py), so the river stays dark blue-grey looking down,
+                # as in the original, and reflects at shallow angles. Without it the clear water showed
+                # the snow-white riverbed and the river nearly vanished.
+                bool inputs:use_diffuse_layer = 1
+                asset inputs:transmittance_texture = @./textures/th_water_albedo.dds@ (
+                    colorSpace = "auto"
+                )
+                color3f inputs:transmittance_color = (0.55, 0.68, 0.66)
+                float inputs:transmittance_measurement_distance = 1.5
+                bool inputs:thin_walled = 0
+                token outputs:out
+            }
+        }
+    }
+}

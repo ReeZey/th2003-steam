@@ -58,6 +58,11 @@ layers in `rtx.terrainTextures`, and `rtx.terrainBaker.cascadeMap.levelResolutio
 `expandLastCascade = True` (see `../TESTED.md`). The shim writes `thshim.log` next to the exe.
 `TH_TERRAINUNLIT=0` starts with the terrain fix off.
 
+Trees (FVF 0x252, alpha test plus blending) are drawn as cutouts, blending off with alpha ref 128, and with
+colour and alpha from the texture alone. Without that Remix showed the needles half-transparent and the far tree
+models black (their vertex colour is 00000000; the game takes the colour from the material). Control port:
+`trees <n>`, 0 off, 1 cutout, 2 texture colour, 3 both (default), above 3 the alpha ref (MCP: `remix_trees`).
+
 To find which terrain pass an artefact comes from, the control port takes `tdebug <n>` (MCP:
 `remix_terrain_debug`): 1 skips the base passes (two texture sets), 2 the blended layer passes, 4 draws the base
 passes without their detail texture; 0 turns it off.

@@ -46,10 +46,10 @@ chmod +x "$GAME/play-proton.sh" "$GAME/th-cursor-lock"
 if ! ldd "$GAME/th-cursor-lock" >/dev/null 2>&1 || ldd "$GAME/th-cursor-lock" | grep -q 'not found'; then
     if command -v gcc >/dev/null; then
         echo "  rebuilding th-cursor-lock for this system..."
-        gcc -O2 -o "$GAME/th-cursor-lock" "$HERE/tools/th-cursor-lock.c" -lX11 -lXfixes || \
-            echo "  Warning: rebuild failed (needs libx11 + libxfixes dev packages); the mouse lock won't work." >&2
+        gcc -O2 -o "$GAME/th-cursor-lock" "$HERE/tools/th-cursor-lock.c" -lX11 -lXfixes -lXi || \
+            echo "  Warning: rebuild failed (needs libx11, libxfixes and libxi dev packages); the mouse lock won't work." >&2
     else
-        echo "  Warning: th-cursor-lock can't run here (libX11/libXfixes missing?); the mouse lock won't work." >&2
+        echo "  Warning: th-cursor-lock can't run here (libX11/libXfixes/libXi missing?); the mouse lock won't work." >&2
     fi
 fi
 

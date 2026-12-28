@@ -18,7 +18,7 @@ build/dptest.exe: tools/dptest.c
 # Linux helper started by play-proton.sh (native build, needs libX11 + libXfixes headers)
 build/th-cursor-lock: tools/th-cursor-lock.c
 	@mkdir -p build
-	gcc -O2 -Wall -Wextra -o $@ tools/th-cursor-lock.c -lX11 -lXfixes
+	gcc -O2 -Wall -Wextra -o $@ tools/th-cursor-lock.c -lX11 -lXfixes -lXi
 
 # refresh the prebuilt files shipped in patch/
 patch: build/wsock32.dll build/th-cursor-lock

@@ -67,4 +67,20 @@ To find which terrain pass an artefact comes from, the control port takes `tdebu
 `remix_terrain_debug`): 1 skips the base passes (two texture sets), 2 the blended layer passes, 4 draws the base
 passes without their detail texture; 0 turns it off.
 
+Solid models in the tree format (FVF `0x252` without alpha test or blending: trunks, the rifle, animals) are
+darkened by a texture factor, `0x585858`. Their textures are pale and low in contrast and the game darkens them
+with its weak lighting (about 0.6 at dawn); in Remix's sunlight the trunks showed pale beige. Remix takes the
+factor into the albedo. Control port: `bark <hex>`, 0 off.
+
+Water draws (FVF `XYZ|NORMAL|TEX3`, both passes) are lifted 30 cm through their world transform. The game draws
+water without depth writes over a riverbed that in fords and along the banks is a little above the water plane,
+and its raster depth test still lets the water cover it; Remix traces the real geometry, so there the bed showed
+as dry rock with water only in the dips. Control port: `water <cm>`, 0 off.
+
+With the physical sky (`rtx.skyMode = 1`) the shim steers its sun from the game's: every 30 frames it takes the
+strongest directional light and sets `rtx.atmosphere.sunElevation` and `sunRotation`, so the sun rises with the
+game clock. It never goes below -4 degrees, where the sky turns black. Control port: `sunfollow <0|1>`,
+`sunoffset <deg>` (azimuth correction, 0 matches), `camera` (view direction); `TH_SUNFOLLOW=0` starts with it off
+(MCP: `remix_sun`, which can also hold the sun at an elevation to test a time of day).
+
 To remove: restore `d3d8.dll.before-thshim` and delete `d3dt.dll`.

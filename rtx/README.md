@@ -50,8 +50,11 @@ change Remix options live through an MCP server ([mcp/](mcp/th_remix_mcp.py)).
 [TESTED.md](TESTED.md) has what was tried for the sky, terrain, grass and mountain panorama, with the
 texture hashes and results. In short: the tuned result still looked worse than the game without Remix.
 
-- **Sky:** the game draws none; it clears the screen to its time-of-day fog colour. Remix shows a pale
-  grey instead, and Remix Plus's physical sky brings its own problems (see TESTED.md).
+- **Sky and shadows:** the game draws no sky (it clears to its fog colour), and its sky light lit
+  everything evenly, without shadows. The physical sky (`rtx.skyMode = 1`, settings in TESTED.md) gives
+  a real sun, long tree shadows and a warm haze. The shim steers that sun from the game's own sun, so it
+  rises and sets with the game clock (`sunfollow`, MCP `remix_sun`). Terrain needs
+  `rtx.smoothNormalsTextures`, or a low sun stripes the slopes.
 - **Terrain seams:** each terrain patch blends several textures (ice, gravel, snow) in the original;
   Remix keeps one layer, so patches end in hard straight edges. Remix Plus's terrain baker
   (`rtx.terrainBaker`) merges them; settings and hashes in TESTED.md.
@@ -61,7 +64,9 @@ texture hashes and results. In short: the tuned result still looked worse than t
   water tags in `rtx.conf`. The game's water is a blue-grey texture plus a sphere-map reflection layer;
   the reflection layer is ignored, and the texture gets Remix translucent water with a blue-grey diffuse
   layer and IOR 1.8: dark like the original looking down, a mirror at shallow angles. The diffuse texture
-  is generated (`mods/make-water-texture.py`), not taken from the game.
+  is generated (`mods/make-water-texture.py`), not taken from the game. The shim lifts the water 30 cm:
+  in fords and along banks the riverbed is a little above the water plane, which the game's raster depth
+  test hides but the path tracer showed as dry rock.
 - **Short view distance / pop-in:** the game's distance fog hid far low-detail terrain. Try
   `rtx.volumetrics.enableFogRemap`, `enableFogMaxDistanceRemap` and `enableFogColorRemap`.
 - **Switching away from the game** can leave the screen black (Remix's swapchain keeps coming back

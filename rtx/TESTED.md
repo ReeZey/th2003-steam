@@ -58,6 +58,7 @@ Traced with apitrace on the game without Remix:
 | `rtx.skyBoxTextures` | mountains gone, flat angular bands in the sky |
 | `rtx.skyBoxTextures` + `rtx.skyReprojectToMainCameraSpace` + `rtx.skyReprojectScale` (4, 20) | same; reprojection only works for sky drawn from a separate sky camera |
 | Replacement mod scaling the ring's mesh (`mesh_7D697EE4FA2D5372` in the capture) 20x | never applied. Mods do work (a test replaced terrain patches), but the ring's mesh hash in play differs from the capture's; probably the game rewrites it every frame |
+| Drawn first in the frame, plus a fog-coloured sky fill (`ringfirst/`, a d3d9 shim) | tan sky with faint mountains, closest to the original so far; ground still too bright. Details in [ringfirst/README.md](ringfirst/README.md) |
 
 ## Tools and gotchas
 

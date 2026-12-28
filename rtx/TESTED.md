@@ -33,7 +33,8 @@ Traced with apitrace on the game without Remix:
 | Crash at start (`xf86vm_free_modes`) on a 1920x1200 panel | `-Res` = monitor's mode | fixed; in `install-rtx.sh` |
 | Texture hashes differ between installs | full texture detail (as `install.sh --max-detail`) | fixed; in `install-rtx.sh` |
 | Terrain patches end in hard edges ("chunks") | `rtx.terrainBaker.enableBaking = True`, `rtx.terrainTextures = 0x099F8A76ABD2569D, 0xE64988CC2E35F037` (Alaska Peninsula) | works with the game's own sky |
-| Baked ground grey | `rtx.zUp = True` (Remix assumes Y-up); `rtx.ignoreTextures = 0x8C8766E8C0339543` (the grey overlay; tagged as terrain it greys everything) | fixed |
+| Baked ground grey | `rtx.zUp = True` (later replaced, see the next row); `rtx.ignoreTextures = 0x8C8766E8C0339543` (the grey overlay; tagged as terrain it greys everything) | fixed |
+| Baked ground streaked in lines along one direction (worst near the rivers) | `rtx.zUp = False` with `rtx.leftHandedCoordinateSystem = True`. The game is Y-up (height is the middle coordinate), so `zUp = True` baked the ground from the side. `zUp = False` alone bakes nothing (the baker looks up from below); left-handed fixes that | fixed: sharp ground, cobble fades into snow by the water |
 | Baked ground blurry | `rtx.terrainBaker.cascadeMap.levelHalfWidth = 0.15` | sharper. `rtx.sceneScale = 0.01` also sharpened it but turned grass black and the haze 100x denser |
 | Sky blown out to white | `rtx.lightConversionDistantLightFixedIntensity = 12` | sky back to pale, not white |
 | Sky pale grey, ignores time of day (dawn 212,208,202; game: 251,222,174) | `rtx.fogColorScale = 1`, `rtx.volumetrics.enableFogColorRemap`, `rtx.enableFog = False`, `rtx.atmosphere.aerialPerspective` off, `rtx.skyBrightness = 0.3`, `rtx.numos.gameFogInHaze` | no effect (sky brightness only darkens it). In the game's-skybox mode Remix doesn't use the clear colour |

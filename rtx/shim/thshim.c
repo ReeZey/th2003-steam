@@ -10,6 +10,7 @@
  * 2. Live control. A TCP port on 127.0.0.1 (default 47812, TH_SHIM_PORT) takes one command per line:
  *      set <rtx.option> <value>   Remix's SetConfigVariable (the user layer, as the Alt+X menu writes)
  *      unlit <0|1>                turn the terrain fix off or on
+ *      tdebug <n>                 terrain debugging: 1 skip base passes, 2 skip blended layers, 4 base without detail
  *      status                     frames presented, terrain draws, whether the Remix API is up
  *    Commands are applied on the game's render thread, right before Present. Replies: "ok ...", "err ...".
  *    Through the 32-bit bridge SetConfigVariable reports success even for a key that is not an option.
@@ -59,6 +60,9 @@ static HMODULE remixDll;
 static RemixSetConfigFn remixSetConfig;
 static int remixState; /* 0 not tried, 1 up, -1 failed */
 static volatile LONG unlit = 1;
+/* debug bits (command "tdebug <n>"): 1 skip base passes (FVF with 2 texcoord sets), 2 skip blended layer passes,
+ * 4 base passes without their stage 1 detail texture */
+static volatile LONG tdebug;
 static volatile LONG frames, terrainDraws;
 static FILE *logf;
 static int logged;
@@ -125,6 +129,25 @@ static HRESULT STDMETHODCALLTYPE hkDIP(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, 
     if (!isTerrain(t, num, prims)) return realDIP(d, t, base, minIdx, num, start, prims);
     if (logged < 6) logStates(d), logged++;
     InterlockedIncrement(&terrainDraws);
+    if (tdebug) {
+        DWORD fvf = 0;
+        IDirect3DDevice9_GetFVF(d, &fvf);
+        int isBase = (fvf & D3DFVF_TEXCOUNT_MASK) >= D3DFVF_TEX2;
+        if ((tdebug & 1) && isBase) return D3D_OK;
+        if ((tdebug & 2) && !isBase) return D3D_OK;
+        if ((tdebug & 4) && isBase) {
+            DWORD op1 = 0;
+            IDirect3DDevice9_GetTextureStageState(d, 1, D3DTSS_COLOROP, &op1);
+            IDirect3DDevice9_SetTextureStageState(d, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+            LONG saved = tdebug;
+            tdebug = 0;
+            HRESULT hr = hkDIP(d, t, base, minIdx, num, start, prims);
+            tdebug = saved;
+            InterlockedDecrement(&terrainDraws);
+            IDirect3DDevice9_SetTextureStageState(d, 1, D3DTSS_COLOROP, op1);
+            return hr;
+        }
+    }
     if (!unlit) return realDIP(d, t, base, minIdx, num, start, prims);
     /* stage 0 is texture * vertex colour: take the colour from the texture alone, keep the alpha (the fade) */
     DWORD lighting = FALSE, cop = 0, c1 = 0, c2 = 0;
@@ -188,12 +211,16 @@ static void runCommand(void)
         InterlockedExchange(&unlit, atoi(line + 6) != 0);
         logmsg("terrain unlit %ld\n", unlit);
         snprintf(cmdReply, sizeof cmdReply, "ok terrain unlit %ld", unlit);
+    } else if (!strncmp(line, "tdebug ", 7)) {
+        InterlockedExchange(&tdebug, atoi(line + 7));
+        logmsg("terrain debug %ld\n", tdebug);
+        snprintf(cmdReply, sizeof cmdReply, "ok terrain debug %ld (1 skip base, 2 skip layers, 4 base without detail)", tdebug);
     } else if (!strcmp(line, "status")) {
         remixInit();
         snprintf(cmdReply, sizeof cmdReply, "ok frames %ld terrain_draws %ld unlit %ld remix_api %s", frames,
                  terrainDraws, unlit, remixState == 1 ? "up" : "down");
     } else {
-        snprintf(cmdReply, sizeof cmdReply, "err unknown command (set, unlit, status)");
+        snprintf(cmdReply, sizeof cmdReply, "err unknown command (set, unlit, tdebug, status)");
     }
 }
 

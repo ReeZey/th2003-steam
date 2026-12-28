@@ -57,8 +57,11 @@ texture hashes and results. In short: the tuned result still looked worse than t
   (`rtx.terrainBaker`) merges them; settings and hashes in TESTED.md.
 - **Flat-looking ground:** baked lightmaps are probably picked as the albedo. Tag them as
   *Lightmap* textures in the Remix menu.
-- **Water z-fighting:** the river's water plane sits at the riverbed's height and is traced as solid,
-  so the two fight. Tag the water texture (decal, or ignore).
+- **Water:** handled by the material mod in `mods/th2003-water` (installed into `rtx-remix/mods/`) with the
+  water tags in `rtx.conf`. The game's water is a blue-grey texture plus a sphere-map reflection layer;
+  the reflection layer is ignored, and the texture gets Remix translucent water with a blue-grey diffuse
+  layer and IOR 1.8: dark like the original looking down, a mirror at shallow angles. The diffuse texture
+  is generated (`mods/make-water-texture.py`), not taken from the game.
 - **Short view distance / pop-in:** the game's distance fog hid far low-detail terrain. Try
   `rtx.volumetrics.enableFogRemap`, `enableFogMaxDistanceRemap` and `enableFogColorRemap`.
 - **Switching away from the game** can leave the screen black (Remix's swapchain keeps coming back

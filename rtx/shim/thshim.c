@@ -93,9 +93,31 @@ static FARPROC proc(HMODULE m, const char *name) { return m ? GetProcAddress(m, 
 
 /* ---- terrain ---------------------------------------------------------------------------------------------- */
 
-static int isTerrain(D3DPRIMITIVETYPE t, UINT num, UINT prims)
+/* A full terrain patch is 289 vertices and 512 triangles. Far patches are drawn at lower detail (25/32, 81/114,
+ * 9/8, ...) with seam strips, all with the same textures, so the textures of full patches are learned and any
+ * triangle list drawn with one of them counts as terrain too. Without that, far hills kept the game's
+ * time-of-day lighting and the terrain baker baked them dark. */
+static void *terrainTex[32];
+static int nTerrainTex;
+
+static int isTerrain(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, UINT num, UINT prims)
 {
-    return t == D3DPT_TRIANGLELIST && num == 289 && prims == 512;
+    if (t != D3DPT_TRIANGLELIST) return 0;
+    IDirect3DBaseTexture9 *bt = NULL;
+    IDirect3DDevice9_GetTexture(d, 0, &bt);
+    if (!bt) return 0;
+    IDirect3DBaseTexture9_Release(bt); /* only the pointer is compared */
+    int known = 0;
+    for (int i = 0; i < nTerrainTex; i++)
+        if (terrainTex[i] == bt) known = 1;
+    if (num == 289 && prims == 512) {
+        if (!known) {
+            if (nTerrainTex == 32) memmove(terrainTex, terrainTex + 1, 31 * sizeof *terrainTex), nTerrainTex--;
+            terrainTex[nTerrainTex++] = bt;
+        }
+        return 1;
+    }
+    return known;
 }
 
 /* the first few terrain draws' states, to see how the layers are blended */
@@ -126,7 +148,7 @@ static void logStates(IDirect3DDevice9 *d)
 static HRESULT STDMETHODCALLTYPE hkDIP(IDirect3DDevice9 *d, D3DPRIMITIVETYPE t, INT base, UINT minIdx, UINT num,
                                        UINT start, UINT prims)
 {
-    if (!isTerrain(t, num, prims)) return realDIP(d, t, base, minIdx, num, start, prims);
+    if (!isTerrain(d, t, num, prims)) return realDIP(d, t, base, minIdx, num, start, prims);
     if (logged < 6) logStates(d), logged++;
     InterlockedIncrement(&terrainDraws);
     if (tdebug) {

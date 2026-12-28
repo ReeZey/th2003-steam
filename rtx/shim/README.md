@@ -11,7 +11,8 @@ game does, so with the baker on the ground came out as dark as the game's clock:
 from 7:00. Remix's `rtx.ignoreBakedLightingTextures` and `rtx.ignoreAllVertexColorBakedLighting` didn't change
 the bake.
 
-For terrain patches only (289 vertices, 512 triangles) the shim turns lighting off and takes texture stage 0's
+For terrain patches only (289 vertices, 512 triangles, and the lower-detail far patches drawn with the same
+textures) the shim turns lighting off and takes texture stage 0's
 colour from the texture alone, keeping the alpha. The baker then gets the textures at full brightness with the
 fade intact, and Remix does the lighting. Result: bright ground at dawn, with the cobble fading into the sand by
 the river. Open: horizontal streaks in the bake a few metres out, and the sand is paler than the original (the

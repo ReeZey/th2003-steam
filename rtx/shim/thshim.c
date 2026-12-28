@@ -16,6 +16,7 @@
  *      bark <hex>                 darken solid models (trunks, rifle, animals) by this RRGGBB factor (585858, 0 off)
  *      sunfollow <0|1>            steer the physical sky's sun from the game's sun (default on)
  *      sunoffset <deg>            turn the followed sun's azimuth; camera: print the view direction
+ *      sunmin <deg>               lowest daytime sun (default 22, hides coarse terrain facets); 0 = exact
  *      status                     frames presented, terrain draws, whether the Remix API is up
  *    Commands are applied on the game's render thread, right before Present. Replies: "ok ...", "err ...".
  *    Through the 32-bit bridge SetConfigVariable reports success even for a key that is not an option.
@@ -313,6 +314,7 @@ static volatile LONG cmdPending;
  * shadows). The game's sun rises from about 10 degrees at the dawn start. "camera" prints the view direction. */
 static volatile LONG sunFollow = 1;
 static volatile LONG sunOffset;
+static volatile LONG sunMin = 22; /* lowest daytime sun, degrees; "sunmin <deg>", 0 follows the game exactly */
 static float lastElev = 1000, lastAz = 1000;
 static D3DMATRIX lastView;
 static void followSun(IDirect3DDevice9 *d)
@@ -333,6 +335,13 @@ static void followSun(IDirect3DDevice9 *d)
     if (len < 1e-4f) return;
     float elev = __builtin_asinf(y / len) * 57.29578f;
     if (elev < -4) elev = -4; /* below that the physical sky goes black; keep a playable twilight */
+    /* The terrain is coarse, flat-faced triangles: under a low sun every facet tilted away from it loses its
+     * direct light, which shows as hard-edged patches on the snow. Lift the daytime sun to at least sunMin
+     * degrees, scaling the rest of the arc, and ease twilight (-4..0) up to it so there is no jump. */
+    if (sunMin > 0) {
+        float m = (float)sunMin;
+        elev = elev >= 0 ? m + elev * (90 - m) / 90 : -4 + (elev + 4) * (m + 4) / 4;
+    }
     float az = __builtin_atan2f(x, z) * 57.29578f + (float)sunOffset;
     while (az < 0) az += 360;
     while (az >= 360) az -= 360;
@@ -386,6 +395,10 @@ static void runCommand(void)
         InterlockedExchange(&sunFollow, atoi(line + 10) != 0);
         lastElev = lastAz = 1000;
         snprintf(cmdReply, sizeof cmdReply, "ok sun follow %ld offset %ld", sunFollow, sunOffset);
+    } else if (!strncmp(line, "sunmin ", 7)) {
+        InterlockedExchange(&sunMin, atoi(line + 7));
+        lastElev = lastAz = 1000;
+        snprintf(cmdReply, sizeof cmdReply, "ok lowest daytime sun %ld degrees", sunMin);
     } else if (!strncmp(line, "sunoffset ", 10)) {
         InterlockedExchange(&sunOffset, atoi(line + 10));
         lastElev = lastAz = 1000;

@@ -107,11 +107,27 @@ static void set_remix_menu(int open)
 }
 
 static int xi_opcode = -1, alt_down;
+static Window game_win;           /* last focused game window */
+
+/* A click in the Remix menu can make the window manager focus Remix's window. The game then gets no keys,
+ * and Remix reads its keys (Alt+X too) through the game's window, so give the focus back to the game. */
+static void refocus_game(void)
+{
+    XEvent e = {0};
+    e.xclient.type = ClientMessage;
+    e.xclient.window = game_win;
+    e.xclient.message_type = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
+    e.xclient.format = 32;
+    e.xclient.data.l[0] = 2;                      /* from a pager: window managers don't refuse it */
+    e.xclient.data.l[1] = CurrentTime;
+    XSendEvent(dpy, root, False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
+    XFlush(dpy);
+}
 static KeyCode kc_alt_l, kc_alt_r, kc_x;
 
 static void watch_alt_x(void)
 {
-    int ev, er, maj = 2, min = 0;
+    int ev, er, maj = 2, min = 2;   /* 2.1+: raw events keep coming while another client grabs the keyboard */
     if (!XQueryExtension(dpy, "XInputExtension", &xi_opcode, &ev, &er) || XIQueryVersion(dpy, &maj, &min) != Success) {
         xi_opcode = -1;
         fprintf(stderr, "th-cursor-lock: no XInput2; the Remix menu won't get the mouse\n");
@@ -235,7 +251,16 @@ int main(int argc, char **argv)
         Window w = active_window();
         int lock = 0, x = 0, y = 0;
         unsigned int wd = 0, ht = 0;
+        /* Remix's window has the game's WM_CLASS too, so check it first (cached: it reads /proc) */
+        static Window last_w; static int last_is_remix;
+        if (w != last_w) { last_w = w; last_is_remix = remix_passthrough && w && is_remix_window(w); }
+        if (last_is_remix && game_win) {
+            fprintf(stderr, "th-cursor-lock: Remix window took the focus; giving it back to the game\n");
+            refocus_game();
+            w = game_win;                         /* keep the lock while the window manager catches up */
+        }
         if (class_matches(w, classes, nclasses)) {
+            game_win = w;
             XWindowAttributes wa;
             Window child;
             if (XGetWindowAttributes(dpy, w, &wa) && wa.map_state == IsViewable && wa.width >= 640 && wa.height >= 480 &&
@@ -262,7 +287,10 @@ int main(int argc, char **argv)
             fprintf(stderr, "th-cursor-lock: locked to %ux%u+%d+%d\n", wd, ht, x, y);
         } else if (!lock && nbar) {
             drop_barriers();
-            fprintf(stderr, "th-cursor-lock: released\n");
+            char *name = NULL;
+            if (w) XFetchName(dpy, w, &name);
+            fprintf(stderr, "th-cursor-lock: released (focus went to 0x%lx \"%s\")\n", w, name ? name : "");
+            if (name) XFree(name);
         }
         /* wait up to 100 ms, waking at once for key events (Alt+X) */
         struct pollfd pfd = { ConnectionNumber(dpy), POLLIN, 0 };

@@ -1,0 +1,71 @@
+# RTX Remix: what was tested
+
+Notes from tuning Remix Plus 2.2.1 (x86) on Trophy Hunter 2003 v1.1, Proton 10.0, an RTX 2050 laptop GPU
+(1920x1200 panel), Remix's Low preset. None of the settings below are in `rtx.conf`: the result looked
+worse than the game without Remix, so `rtx.conf` stays the minimal setup. They're here so the next attempt
+doesn't start from zero.
+
+**Summary:** every trick the game uses to look right breaks under path tracing. Its sky is a screen clear,
+its mountains a translucent ring around the camera, its grass alpha-blended cards and its ground blended
+terrain layers. Each has a workaround below, and each workaround costs something visible. Looking better
+than the original would need replacement assets (sky, mountains, terrain materials), not just settings.
+
+## How the game draws a frame
+
+Traced with apitrace on the game without Remix:
+
+- **No sky dome.** Each frame starts with `Clear(color = FOGCOLOR)`. The fog colour comes from the time of
+  day's `FogFrame` table (dawn: `0xFFFBDEAE`, a tan). The sky is that colour; everything is fogged into it
+  (`FOGVERTEXMODE LINEAR`, `RANGEFOGENABLE`).
+- **Terrain first**, as 289-vertex patches, each blending several layers (needles/gravel, grass) with a
+  dark grey noise overlay on top.
+- **Mountain panorama:** right after the terrain, a 66-vertex, 32-sided ring centred on the camera,
+  material alpha 0.2, no depth writes. A faint backdrop.
+- **Cloud layer** (`0x422F257C510A5B5F`) only with rain or snow.
+- Fixed-function lighting: two directional lights (sun, blue fill) from the time of day's `LightFrame`.
+- World units are metres; Z is up.
+- The game clock runs ~10 game minutes per real minute (a 24 h day in ~150 min); matches start at 6:00.
+
+## Results
+
+| what | setting | result |
+|---|---|---|
+| Crash at start (`xf86vm_free_modes`) on a 1920x1200 panel | `-Res` = monitor's mode | fixed; in `install-rtx.sh` |
+| Texture hashes differ between installs | full texture detail (as `install.sh --max-detail`) | fixed; in `install-rtx.sh` |
+| Terrain patches end in hard edges ("chunks") | `rtx.terrainBaker.enableBaking = True`, `rtx.terrainTextures = 0x099F8A76ABD2569D, 0xE64988CC2E35F037` (Alaska Peninsula) | works with the game's own sky |
+| Baked ground grey | `rtx.zUp = True` (Remix assumes Y-up); `rtx.ignoreTextures = 0x8C8766E8C0339543` (the grey overlay; tagged as terrain it greys everything) | fixed |
+| Baked ground blurry | `rtx.terrainBaker.cascadeMap.levelHalfWidth = 0.15` | sharper. `rtx.sceneScale = 0.01` also sharpened it but turned grass black and the haze 100x denser |
+| Sky blown out to white | `rtx.lightConversionDistantLightFixedIntensity = 12` | sky back to pale, not white |
+| Sky pale grey, ignores time of day (dawn 212,208,202; game: 251,222,174) | `rtx.fogColorScale = 1`, `rtx.volumetrics.enableFogColorRemap`, `rtx.enableFog = False`, `rtx.atmosphere.aerialPerspective` off, `rtx.skyBrightness = 0.3`, `rtx.numos.gameFogInHaze` | no effect (sky brightness only darkens it). In the game's-skybox mode Remix doesn't use the clear colour |
+| Physical sky | `rtx.skyMode = 1` (NUMOS) | a real sky, but see the problems below |
+| NUMOS sky black | `rtx.atmosphere.unitsPerMeter = 1` (default 100 made the game's fog 38 m deep), `rtx.atmosphere.timeOfDayHours = 6.5` (sun at the horizon at 6.0) | dawn sky |
+| NUMOS time of day | `rtx.atmosphere.timeCycleEnable = True`, `rtx.atmosphere.dayLengthMinutes = 150` | runs at the game clock's speed, but starts when the game launches, not with the match, so it drifts. Following the game's clock needs a game plugin |
+| Flat sheets with hard edges in the sky | `rtx.atmosphere.cloudEnabled = False` | gone (they were NUMOS clouds), no clouds left |
+| Ground buried in thick fog | `rtx.numos.gameFogInHaze = False` | clear |
+| Scene far too bright and teal | `rtx.ignoreGameDirectionalLights = True` (the game's lights added to NUMOS's sun and sky) | right brightness, but the low NUMOS sun tints everything brown at dawn |
+| Ground missing with NUMOS (trunks go on into sky) | `rtx.skyAutoDetect = 0`: auto-detect takes the first draws (the terrain) as sky | ground back |
+| Ground textureless, mirrors the sky | `rtx.terrainBaker.enableBaking = False`: with NUMOS and auto-detect off the bake comes out empty | textured, terrain seams can return |
+| `rtx.atmosphere.hazeMode = 1` (v3 haze) | | no visible difference |
+| See-through grass | `rtx.hairCardTextures = 0x0EFAE2949B287FDA, 0x4637792C1B2BBB26, 0xD707AE46C2AFC24D` (short grass, weeds, tall grass) | solid blades |
+
+## The mountain panorama (`0x9B251CB65592C18D`)
+
+| tried | result |
+|---|---|
+| untagged | faint, sky-tinted mountains with bright, flat-bottomed snow caps |
+| `rtx.ignoreTextures` | no mountains (an earlier test blamed it for missing ground; that was auto-detect) |
+| `rtx.hairCardTextures` | solid, fully textured mountains, but the ring stands a short way out and hides trees beyond it |
+| `rtx.skyBoxTextures` | mountains gone, flat angular bands in the sky |
+| `rtx.skyBoxTextures` + `rtx.skyReprojectToMainCameraSpace` + `rtx.skyReprojectScale` (4, 20) | same; reprojection only works for sky drawn from a separate sky camera |
+| Replacement mod scaling the ring's mesh (`mesh_7D697EE4FA2D5372` in the capture) 20x | never applied. Mods do work (a test replaced terrain patches), but the ring's mesh hash in play differs from the capture's; probably the game rewrites it every frame |
+
+## Tools and gotchas
+
+- `rtx.captureHotKey = CTRL, SHIFT, P` captures without the menu; captures need
+  `rtx.enableReplacementAssets = False`, and never include draws classified as sky.
+- Remix reads `Game/rtx.conf` only at startup. Menu changes are live, but only texture tags reach the log
+  (`rtx-remix/logs/remix-dxvk.log`, e.g. `terraintextures - added ... HASH`). "Save" in the menu
+  rewrites `Game/rtx.conf` and drops its comments.
+- "Reload Enhancements" in the menu reloads mods (`rtx.usd.reloadOnChanged` didn't pick up edits).
+- Synthetic key presses (xdotool) reach the game but not Remix: Alt+X and hotkeys need a real keyboard.
+- Remix Plus's NUMOS weather presets live in `rtx-remix/weather/*.conf` and only apply with `rtx.skyMode = 1`.

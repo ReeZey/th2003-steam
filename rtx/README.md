@@ -36,14 +36,21 @@ The installer downloads [d3d8to9](https://github.com/crosire/d3d8to9) itself and
 | Mouse movement lost, low sensitivity | the engine's DirectInput mouse buffer holds 16 events, read once a frame; it overflows at Remix frame rates. Patched to 1024 events and drained every frame | `patch-aspen-mouse.py` |
 | Frame stalls (~50 ms) on fast movement | Remix's own vsync (FIFO) stalls under Proton/X11. `rtx.enableVsync = 0`, `d3d9.presentInterval = 0`, `d3d9.maxFrameLatency = 1` | `rtx.conf`, `dxvk.conf` |
 | Engine shadow maps / reflections render to textures Remix can't use | `-NoShadows`, `-NoReflections` | `Game/Aspen.cfg` |
+| Crash at start, `xf86vm_free_modes: Assertion ... failed`: Remix switches the display to the game's resolution, and Wine crashes when the monitor doesn't offer it (1920x1080 on a 1920x1200 laptop panel) | `-Res` set to the monitor's current resolution (from `xrandr`; `TH_RES=WxH` or `TH_RES=keep` overrides) | installer, `Game/Aspen.cfg` |
+| Texture tags differ between installs: Remix hashes texture data, which the detail settings change | full texture detail, as `install.sh --max-detail` | installer, `Game/Aspen.cfg` |
 
 `play-proton.sh` switches all of this on when it finds `d3d9.dll` and `.trex/` next to the exe.
 
 ## Known issues / to do
 
+[TESTED.md](TESTED.md) has what was tried for the sky, terrain, grass and mountain panorama, with the
+texture hashes and results. In short: the tuned result still looked worse than the game without Remix.
+
+- **Sky:** the game draws none; it clears the screen to its time-of-day fog colour. Remix shows a pale
+  grey instead, and Remix Plus's physical sky brings its own problems (see TESTED.md).
 - **Terrain seams:** each terrain patch blends several textures (ice, gravel, snow) in the original;
   Remix keeps one layer, so patches end in hard straight edges. Remix Plus's terrain baker
-  (`rtx.terrainBaker`) should merge them, once the terrain textures are tagged in the Remix menu.
+  (`rtx.terrainBaker`) merges them; settings and hashes in TESTED.md.
 - **Flat-looking ground:** baked lightmaps are probably picked as the albedo. Tag them as
   *Lightmap* textures in the Remix menu.
 - **Water z-fighting:** the river's water plane sits at the riverbed's height and is traced as solid,

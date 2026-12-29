@@ -1,7 +1,7 @@
 CC      = i686-w64-mingw32-gcc
 CFLAGS  = -O2 -Wall -Wextra -Wno-unused-parameter -Wno-cast-function-type -Wno-format-truncation -std=gnu11 -DWINVER=0x0601 -D_WIN32_WINNT=0x0601
 LDFLAGS = -shared -static-libgcc -Wl,--enable-stdcall-fixup -Wl,--kill-at
-LIBS    = -lws2_32 -lole32 -luuid
+LIBS    = -lws2_32 -lole32 -luuid -lshell32
 
 SRC = src/main.c src/addr.c src/dplay.c src/steam.c
 

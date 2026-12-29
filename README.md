@@ -61,6 +61,7 @@ Copy `patch/wsock32.dll`, `patch/steam_appid.txt` and `steam_api.dll` next to `T
   Dedicated mode needs all of these arguments; without `-GameType` the normal game starts instead. With Steam running, the server creates a public lobby automatically.
 - **Join:** *Multiplayer → Join Local Game* lists LAN servers **and** Steam lobbies. Lobbies refresh every 4 s.
 - **Direct:** favorites and `-connect:` take an IP (`1.2.3.4:23456`) or a Steam host as `S<steamid64>`.
+- **Steam friends list:** while you host or play on a Steam server, friends get **Join Game** (right-click your name) and you can **Invite to Game**. If their game is already running, clicking it (or accepting an invite) restarts TH2003 with `-connect:S<host>` and drops them straight into the server. If their game isn't running, Steam tries to start Spacewar instead, so start TH2003 first.
 - *Join Internet Game with GameSpy* no longer works, because GameSpy is gone.
 
 Every player needs **their own Steam account**. Your own lobbies are hidden from your own list.

@@ -38,12 +38,18 @@ FN(void,     SteamAPI_SteamNetworkingIdentity_SetSteamID64, (Ident *, uint64_t))
 FN(void,     SteamAPI_SteamNetworkingMessage_t_Release, (void *))
 FN(void *,   SteamAPI_SteamNetworkingUtils_SteamAPI_v004, (void))
 FN(void,     SteamAPI_ISteamNetworkingUtils_InitRelayNetworkAccess, (void *))
+FN(bool,     SteamAPI_ISteamFriends_SetRichPresence, (void *, const char *, const char *))
+FN(void,     SteamAPI_ISteamFriends_ClearRichPresence, (void *))
+FN(uint64_t, SteamAPI_ISteamMatchmaking_GetLobbyOwner, (void *, uint64_t))
+FN(void,     SteamAPI_Shutdown, (void))
 
 #define CB_SessionRequest  1251
 #define CB_SessionFailed   1252
 #define CB_CallCompleted   703
 #define CB_LobbyCreated    513
 #define CB_LobbyMatchList  510
+#define CB_GameLobbyJoinRequested        333   /* { CSteamID lobby; CSteamID friend; } */
+#define CB_GameRichPresenceJoinRequested 337   /* { CSteamID friend; char connect[256]; } */
 
 #define SEND_UNRELIABLE_NONAGLE 1
 #define SEND_RELIABLE           8
@@ -78,6 +84,11 @@ static bool load(HMODULE h)
     L(SteamAPI_SteamNetworkingMessage_t_Release) L(SteamAPI_SteamNetworkingUtils_SteamAPI_v004)
     L(SteamAPI_ISteamNetworkingUtils_InitRelayNetworkAccess)
     if (!SteamAPI_InitFlat && !SteamAPI_Init) { LOG("steam: no SteamAPI_Init export"); ok = false; }
+    /* optional: friends-list "Join Game" / invites */
+    SteamAPI_ISteamFriends_SetRichPresence = (PFN_SteamAPI_ISteamFriends_SetRichPresence)GetProcAddress(h, "SteamAPI_ISteamFriends_SetRichPresence");
+    SteamAPI_ISteamFriends_ClearRichPresence = (PFN_SteamAPI_ISteamFriends_ClearRichPresence)GetProcAddress(h, "SteamAPI_ISteamFriends_ClearRichPresence");
+    SteamAPI_ISteamMatchmaking_GetLobbyOwner = (PFN_SteamAPI_ISteamMatchmaking_GetLobbyOwner)GetProcAddress(h, "SteamAPI_ISteamMatchmaking_GetLobbyOwner");
+    SteamAPI_Shutdown = (PFN_SteamAPI_Shutdown)GetProcAddress(h, "SteamAPI_Shutdown");
     return ok;
 #undef L
 }
@@ -175,6 +186,56 @@ void steam_accept(uint64_t from)
 {
     Ident id; make_ident(&id, from);
     SteamAPI_ISteamNetworkingMessages_AcceptSessionWithUser(s_msgs, &id);
+}
+
+void steam_shutdown(void)
+{
+    if (!s_ok) return;
+    s_ok = 0;
+    if (s_friends && SteamAPI_ISteamFriends_ClearRichPresence) SteamAPI_ISteamFriends_ClearRichPresence(s_friends);
+    if (SteamAPI_Shutdown) SteamAPI_Shutdown();
+}
+
+/* Rich presence: "connect" makes Steam offer "Join Game" / "Invite to game" in the friends list.
+ * host == 0 clears it. Worker thread only; only touches Steam when something changed. */
+void steam_set_presence(uint64_t host, const char *status)
+{
+    static uint64_t cur_host = (uint64_t)-1;
+    static char cur_status[128];
+    if (!s_ok || !s_friends || !SteamAPI_ISteamFriends_SetRichPresence) return;
+    if (!status) status = "";
+    if (host == cur_host && !strcmp(status, cur_status)) return;
+    cur_host = host;
+    lstrcpynA(cur_status, status, sizeof cur_status);
+    if (!host) {
+        if (SteamAPI_ISteamFriends_ClearRichPresence) SteamAPI_ISteamFriends_ClearRichPresence(s_friends);
+        else { SteamAPI_ISteamFriends_SetRichPresence(s_friends, "connect", ""); SteamAPI_ISteamFriends_SetRichPresence(s_friends, "status", ""); }
+        LOG("steam: rich presence cleared");
+        return;
+    }
+    char conn[64];
+    snprintf(conn, sizeof conn, "-connect:S%llu", (unsigned long long)host);
+    SteamAPI_ISteamFriends_SetRichPresence(s_friends, "connect", conn);
+    SteamAPI_ISteamFriends_SetRichPresence(s_friends, "status", status);
+    LOG("steam: rich presence connect=%s status='%s'", conn, status);
+}
+
+/* Pull the host out of a rich-presence connect string: "-connect:S7656...", "+connect S7656..."
+ * or a bare host. Only host characters are kept: the string comes from someone else. */
+static bool parse_connect(const char *s, char *host, int cap)
+{
+    const char *p = s ? strstr(s, "connect") : NULL;
+    if (p) { p += 7; while (*p == ':' || *p == ' ' || *p == '=') p++; }
+    else p = s ? s : "";
+    while (*p == ' ') p++;
+    int n = 0;
+    while (*p && *p != ' ' && n < cap - 1) {
+        char c = *p++;
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == ':' || c == '-')) return false;
+        host[n++] = c;
+    }
+    host[n] = 0;
+    return n > 0;
 }
 
 void steam_close_session(uint64_t peer)
@@ -360,6 +421,29 @@ void steam_pump(void)
                 lcs_enter(); if (call == s_list_call) s_list_call = 0; lcs_leave();
                 if (which == CB_LobbyCreated) { uint8_t fail[16] = { 2 }; on_lobby_created(call, fail, 16); }
             }
+        } else if (cb.iCallback == CB_GameRichPresenceJoinRequested && cb.cubParam >= 8) {
+            uint64_t sid; memcpy(&sid, cb.pubParam, 8);
+            char conn[257] = "", host[128];
+            memcpy(conn, cb.pubParam + 8, cb.cubParam - 8 < 256 ? cb.cubParam - 8 : 256);
+            SteamAPI_ManualDispatch_FreeLastCallback(s_pipe);
+            LOG("steam: join request via friend %llu: '%s'", (unsigned long long)sid, conn);
+            if (parse_connect(conn, host, sizeof host)) net_on_join_request(host);
+            else LOG("steam: can't use that connect string");
+            continue;
+        } else if (cb.iCallback == CB_GameLobbyJoinRequested && cb.cubParam >= 16) {
+            uint64_t lobby, sid, owner = 0;
+            memcpy(&lobby, cb.pubParam, 8); memcpy(&sid, cb.pubParam + 8, 8);
+            SteamAPI_ManualDispatch_FreeLastCallback(s_pipe);
+            /* only servers sit in lobbies, so the friend is normally the owner */
+            if (SteamAPI_ISteamMatchmaking_GetLobbyOwner) owner = SteamAPI_ISteamMatchmaking_GetLobbyOwner(s_mm, lobby);
+            const char *o = SteamAPI_ISteamMatchmaking_GetLobbyData(s_mm, lobby, "owner");
+            if (!owner && o && *o) owner = _strtoui64(o, NULL, 10);
+            if (!owner) owner = sid;
+            LOG("steam: lobby join request: lobby %llu, friend %llu, owner %llu",
+                (unsigned long long)lobby, (unsigned long long)sid, (unsigned long long)owner);
+            char host[32]; snprintf(host, sizeof host, "S%llu", (unsigned long long)owner);
+            net_on_join_request(host);
+            continue;
         } else if (cb.iCallback == CB_SessionRequest) {
             uint64_t sid; memcpy(&sid, cb.pubParam + 8, 8);
             SteamAPI_ManualDispatch_FreeLastCallback(s_pipe);

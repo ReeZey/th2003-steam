@@ -715,6 +715,48 @@ void net_on_steam_session_failed(uint64_t from)
     LOG("steam: session with %llu failed", (unsigned long long)from);
 }
 
+void net_on_join_request(const char *host)
+{
+    if (th_is_dedicated()) { LOG("join request ignored: dedicated server"); return; }
+    Peer want;
+    if (!peer_from_host(host, 0, &want)) { LOG("join request: can't resolve '%s'", host); return; }
+    if (want.kind == PEER_STEAM && want.sid == steam_my_id()) { LOG("join request for our own server - ignored"); return; }
+    int already = 0;
+    EnterCriticalSection(&g_reg);
+    for (Obj *o = g_objs; o; o = o->next) {
+        if (o->closing || o->is_server) continue;
+        EnterCriticalSection(&o->lock);
+        if ((o->conn_state == 1 || o->conn_state == 2) && peer_eq(&o->server, &want)) already = 1;
+        LeaveCriticalSection(&o->lock);
+    }
+    LeaveCriticalSection(&g_reg);
+    if (already) { LOG("join request: already on %s", host); return; }
+    th_relaunch_connect(host);   /* returns only if the restart failed */
+}
+
+/* Friends-list "Join Game": advertise the server we host or play on (Steam servers only). */
+static void update_presence(Obj **objs, int n)
+{
+    uint64_t host = 0;
+    char status[128] = "";
+    for (int i = 0; i < n && !host; i++) {
+        Obj *o = objs[i];
+        if (o->closing) continue;
+        EnterCriticalSection(&o->lock);
+        if (o->is_server && o->hosting) {
+            char name[96];
+            WideCharToMultiByte(CP_UTF8, 0, o->session, -1, name, sizeof name, NULL, NULL);
+            host = steam_my_id();
+            snprintf(status, sizeof status, "Hosting %s", name);
+        } else if (!o->is_server && o->conn_state == 2 && o->server.kind == PEER_STEAM) {
+            host = o->server.sid;
+            snprintf(status, sizeof status, "Hunting online");
+        }
+        LeaveCriticalSection(&o->lock);
+    }
+    steam_set_presence(host, status);
+}
+
 static void route_steam_packet(uint64_t from, const uint8_t *buf, int len)
 {
     if (len < 3 || buf[0] != 'T' || buf[1] != 'H') return;
@@ -758,6 +800,7 @@ static DWORD WINAPI worker(LPVOID arg)
         else LOG("steam: not available - only LAN/direct IP (UDP) will work");
     }
     static uint8_t buf[65536];
+    DWORD last_presence = 0;
     for (;;) {
         if (steam_ok()) steam_pump();
 
@@ -802,6 +845,7 @@ static DWORD WINAPI worker(LPVOID arg)
         }
 
         DWORD now = GetTickCount();
+        if (steam_ok() && now - last_presence >= 1000) { last_presence = now; update_presence(objs, n); }
         for (int i = 0; i < n; i++) {
             if (!objs[i]->closing) {
                 if (objs[i]->is_server) server_tick(objs[i], now);

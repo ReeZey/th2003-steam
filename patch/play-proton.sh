@@ -54,4 +54,13 @@ fi
 echo "Proton: $PROTON_DIR"
 echo "Prefix: $TH_PREFIX"
 cd "$GAME_DIR"
-exec "$PROTON_DIR/proton" run "$GAME_DIR/TH2003.exe" "$@"
+rc=0
+"$PROTON_DIR/proton" run "$GAME_DIR/TH2003.exe" "$@" || rc=$?
+# Steam "Join Game" restarts the game with -connect:. In case Proton returns when the first copy
+# exits, wait until every process in the prefix is gone, so the mouse lock stays up meanwhile.
+WINESERVER="$PROTON_DIR/files/bin/wineserver"
+[[ -x "$WINESERVER" ]] || WINESERVER="$PROTON_DIR/dist/bin/wineserver"
+if [[ -x "$WINESERVER" ]]; then
+    WINEPREFIX="$TH_PREFIX/pfx" "$WINESERVER" -w || true
+fi
+exit "$rc"

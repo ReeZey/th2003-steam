@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <share.h>
+#include <shellapi.h>
 
 Config g_cfg = { 1, 1, 2, 23456, 1, 480, 1, 1 };
 char g_dir[MAX_PATH];
@@ -132,7 +133,7 @@ static void install_hooks(void)
  * (alt-tab, minimised, message boxes). The rect is inset by one pixel because Wine ignores a clip
  * rect that covers the whole screen unless its GrabFullscreen option is on, and that option turns
  * this game's screen black. */
-static int is_dedicated(void)
+bool th_is_dedicated(void)
 {
     const char *cmd = GetCommandLineA();
     return cmd && (strstr(cmd, "-dedicated") || strstr(cmd, "-Dedicated") || strstr(cmd, "-DEDICATED"));
@@ -176,11 +177,69 @@ static DWORD WINAPI cursor_lock_thread(LPVOID arg)
 
 static void start_cursor_lock(void)
 {
-    if (!g_cfg.clipcursor || is_dedicated() || !GetModuleHandleA("Aspen.dll")) return;
+    if (!g_cfg.clipcursor || th_is_dedicated() || !GetModuleHandleA("Aspen.dll")) return;
     /* Under Wine, ClipCursor doesn't hold for this game; play-proton.sh's th-cursor-lock does the job. */
     if (GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_version")) { LOG("cursor: Wine detected, leaving cursor lock to th-cursor-lock"); return; }
     HANDLE t = CreateThread(NULL, 0, cursor_lock_thread, NULL, 0, NULL);
     if (t) CloseHandle(t);
+}
+
+/* ---------------- restart into a server ----------------
+ * A friend clicked "Join Game" (or accepted an invite) while the game is running. The game only
+ * connects to a server given on the command line, so start a fresh copy with the same arguments
+ * plus -connect:<host>, and end this one. The new process waits for this one to be gone first
+ * (TH_RELAUNCH_WAIT, see DllMain), so the two never hold the screen or Steam at the same time. */
+static void append_arg(WCHAR *cmd, size_t cap, const WCHAR *arg)
+{
+    int quote = !*arg || wcschr(arg, L' ') || wcschr(arg, L'\t');
+    size_t len = wcslen(cmd);
+    _snwprintf(cmd + len, cap - len, quote ? L" \"%ls\"" : L" %ls", arg);
+    cmd[cap - 1] = 0;
+}
+
+void th_relaunch_connect(const char *host)
+{
+    static WCHAR cmd[8192];
+    WCHAR exe[MAX_PATH], dir[MAX_PATH], whost[128], tmp[160];
+    GetModuleFileNameW(NULL, exe, MAX_PATH);
+    MultiByteToWideChar(CP_ACP, 0, g_dir, -1, dir, MAX_PATH);
+    MultiByteToWideChar(CP_UTF8, 0, host, -1, whost, 128);
+
+    _snwprintf(cmd, 8192, L"\"%ls\"", exe);
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    for (int i = 1; argv && i < argc; i++)
+        if (_wcsnicmp(argv[i], L"-connect:", 9) != 0) append_arg(cmd, 8192, argv[i]);
+    if (argv) LocalFree(argv);
+    _snwprintf(tmp, 160, L"-connect:%ls", whost);
+    append_arg(cmd, 8192, tmp);
+
+    char pid[16]; snprintf(pid, sizeof pid, "%lu", GetCurrentProcessId());
+    SetEnvironmentVariableA("TH_RELAUNCH_WAIT", pid);
+    STARTUPINFOW si; memset(&si, 0, sizeof si); si.cb = sizeof si;
+    PROCESS_INFORMATION pi;
+    BOOL ok = CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi);
+    SetEnvironmentVariableA("TH_RELAUNCH_WAIT", NULL);
+    if (!ok) { LOG("join: could not restart the game (error %lu)", GetLastError()); return; }
+    LOG("join: restarting as pid %lu to join %s", pi.dwProcessId, host);
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    ClipCursor(NULL);
+    steam_shutdown();
+    if (g_log) fflush(g_log);
+    TerminateProcess(GetCurrentProcess(), 0);
+}
+
+/* We are the new process th_relaunch_connect started: wait (briefly) for the old one to exit. */
+static void wait_for_old_instance(void)
+{
+    char pid[16];
+    if (!GetEnvironmentVariableA("TH_RELAUNCH_WAIT", pid, sizeof pid)) return;
+    SetEnvironmentVariableA("TH_RELAUNCH_WAIT", NULL);
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, strtoul(pid, NULL, 10));
+    if (!h) return;
+    DWORD r = WaitForSingleObject(h, 15000);
+    CloseHandle(h);
+    LOG("join: previous instance %s (pid %s)", r == WAIT_OBJECT_0 ? "exited" : "still running after 15 s", pid);
 }
 
 /* ---------------- wsock32 exports we override ---------------- */
@@ -303,10 +362,12 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
             int ded = cmd && (strstr(cmd, "-dedicated") || strstr(cmd, "-Dedicated") || strstr(cmd, "-DEDICATED"));
             if (!GetEnvironmentVariableA("TH_NET_LOGFILE", path, sizeof path))
                 snprintf(path, sizeof path, "%s%s", g_dir, ded ? "steamnet-server.log" : "steamnet.log");
-            g_log = _fsopen(path, "w", _SH_DENYNO);
+            /* after a "Join Game" restart, keep the old instance's log */
+            g_log = _fsopen(path, GetEnvironmentVariableA("TH_RELAUNCH_WAIT", NULL, 0) ? "a" : "w", _SH_DENYNO);
         }
         LOG("TH2003 steamnet loaded (steam=%d udp=%d lobby_type=%d port=%d appid=%d)",
             g_cfg.steam, g_cfg.udp, g_cfg.lobby_type, g_cfg.port, g_cfg.appid);
+        wait_for_old_instance();
         install_hooks();
         start_cursor_lock();
         net_start();

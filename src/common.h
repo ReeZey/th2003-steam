@@ -81,6 +81,9 @@ bool steam_send(uint64_t to, int channel, bool reliable, const void *data, int l
 int  steam_recv(int channel, uint64_t *from, void *buf, int cap);
 void steam_accept(uint64_t from);
 void steam_close_session(uint64_t peer);
+void steam_shutdown(void);
+/* rich presence for friends-list "Join Game"; host 0 clears it */
+void steam_set_presence(uint64_t host, const char *status);
 
 /* lobbies */
 void steam_lobby_create(void *owner_tag, int max_members);
@@ -93,6 +96,13 @@ void net_on_lobby_found(uint64_t lobby, const char *app, const char *inst, const
                         uint64_t owner, int maxp, int curp, const char *info_hex, int port);
 void net_on_steam_session_request(uint64_t from);
 void net_on_steam_session_failed(uint64_t from);
+/* A friend clicked "Join Game" / accepted an invite: host is "S<steamid>" or an IP[:port]. */
+void net_on_join_request(const char *host);
+
+/* ---- restart into a server (main.c) ---- */
+bool th_is_dedicated(void);
+/* Starts a fresh TH2003.exe with -connect:<host> and ends this process. Returns only on failure. */
+void th_relaunch_connect(const char *host);
 
 /* ---- helpers ---- */
 void guid_to_str(const GUID *g, char *out); /* 37 bytes */
